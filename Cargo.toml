@@ -7,5 +7,6 @@ edition = "2024"
 anyhow = "1.0.105"
 axum = "0.8.9"
 chrono = { version = "0.4.45", features = ["serde"] }
+derive_more = { version = "2.1.1", features = ["display"] }
 serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["full"] }

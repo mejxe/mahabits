@@ -1,54 +1,72 @@
 use anyhow::bail;
 use chrono::{DateTime, Utc};
+use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
 // Newtypes
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Display)]
 #[serde(try_from = "String")]
 pub struct Username(String);
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Display)]
 pub struct ApiKey(String);
+#[derive(Debug, Deserialize, Serialize, Display)]
+#[serde(try_from = "String")]
+pub struct Date(chrono::NaiveDate);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Display)]
 #[serde(try_from = "String")]
 pub struct GoalId(String);
-#[derive(Debug, Deserialize)]
+
+#[derive(Debug, Deserialize, Serialize, Display)]
 #[serde(try_from = "String")]
 pub struct GoalName(String);
-#[derive(Debug, Deserialize)]
+
+#[derive(Debug, Deserialize, Serialize, Display)]
 #[serde(try_from = "String")]
 pub struct GoalUnit(String);
 
+// DTO's
+
 #[derive(Debug, Deserialize)]
-struct UserCreateDetails {
-    name: Username,
+pub struct UserCreateDetails {
+    pub name: Username,
 }
 
-// DTO's
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UserGoalPath {
+    pub username: Username,
+    pub goal: GoalId,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UserGoalDatePath {
+    pub name: Username,
+    pub id: GoalId,
+    pub date: Date,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserCreateResponse {
-    api_key: ApiKey,
-    created_at: DateTime<Utc>,
+    pub api_key: ApiKey,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct GoalCreateDetails {
-    id: GoalId,
-    name: GoalName,
-    unit: GoalUnit,
+    pub id: GoalId,
+    pub name: GoalName,
+    pub unit: GoalUnit,
 }
 #[derive(Debug, Deserialize)]
 pub struct GoalDetails {
-    name: GoalName,
-    created_at: DateTime<Utc>,
-    contributions_sum: u32,
+    pub name: GoalName,
+    pub created_at: Date,
+    pub contributions_sum: u32,
 }
 #[derive(Debug, Deserialize)]
 pub struct GoalContribution {
-    contribution: u32,
-    date: DateTime<Utc>,
+    pub contribution: u32,
+    pub date: Date,
 }
 
 impl TryFrom<String> for Username {
@@ -97,5 +115,15 @@ impl TryFrom<String> for ApiKey {
             bail!("Incorrect API Key");
         };
         Ok(ApiKey(value))
+    }
+}
+impl TryFrom<String> for Date {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.len() != 8 {
+            bail!("Incorrect date format!");
+        };
+        let date = chrono::NaiveDate::parse_from_str(&value, "%Y%m%d")?;
+        Ok(Date(date))
     }
 }

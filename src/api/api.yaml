@@ -41,6 +41,9 @@ paths:
               $ref: '#/components/schemas/GoalCreateDetails'
 
   /{user}/{goal}:
+    parameters:
+      - $ref: '#/components/parameters/User'
+      - $ref: '#/components/parameters/Goal'
     get:
       summary: Get the users goal description.
       responses:
@@ -61,6 +64,10 @@ paths:
 
 
   /{user}/{goal}/{date}:
+    parameters:
+      - $ref: '#/components/parameters/User'
+      - $ref: '#/components/parameters/Goal'
+      - $ref: '#/components/parameters/Date'
     get:
       summary: Get the users contribution to a goal on a specified date.
       responses:
@@ -73,6 +80,31 @@ paths:
 
 
 components:
+  parameters:
+    User:
+      name: user
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength:10
+        minLength:3
+    Goal:
+      name: goal
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 3
+        minLength: 10
+    Date:
+      name: date
+      in: path
+      required: true
+      schema:
+        type: string
+        format: date
+
   schemas:
     UserCreateDetails:
       type: object
