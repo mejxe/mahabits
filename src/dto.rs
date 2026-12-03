@@ -4,25 +4,30 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
 // Newtypes
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
+#[sqlx(transparent)]
 pub struct Username(String);
 #[derive(Debug, Deserialize, Serialize, Display)]
 pub struct ApiKey(String);
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, sqlx::Type)]
 #[serde(try_from = "String")]
+#[sqlx(transparent)]
 pub struct Date(chrono::NaiveDate);
 
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
+#[sqlx(transparent)]
 pub struct GoalId(String);
 
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
+#[sqlx(transparent)]
 pub struct GoalName(String);
 
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
+#[sqlx(transparent)]
 pub struct GoalUnit(String);
 
 // DTO's

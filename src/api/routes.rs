@@ -3,12 +3,14 @@ use axum::{
     routing::{get, post},
 };
 
-use super::handlers::{get_goal_summary, post_goal_contribution};
+use crate::AppState;
 
-pub fn goal_router() -> Router {
+use super::handlers::{req_get_goal_summary, req_post_goal_contribution};
+
+pub fn goal_router() -> Router<AppState> {
     let router = Router::new().route(
         "/{username}/{goal}",
-        get(get_goal_summary).post(post_goal_contribution),
+        get(req_get_goal_summary).post(req_post_goal_contribution),
     );
     router
 }
