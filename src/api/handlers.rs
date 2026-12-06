@@ -1,16 +1,47 @@
 use std::collections::HashMap;
 
-use anyhow::bail;
-use axum::extract::{Path, Query, State};
+use anyhow::{anyhow, bail};
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 
-use super::structs::*;
+use super::{
+    requests::{GoalContributionSetQuery, UserGoalPath},
+    structs::*,
+};
 use crate::{
     AppState,
     db::{Db, GoalRow},
-    dto::{
-        Date, GoalContribution, GoalDetails, GoalId, GoalName, GoalUnit, UserGoalPath, Username,
-    },
+    dto::{Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
 };
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum AppError {
+    #[error("Not found")]
+    NotFound,
+    #[error("User not found")]
+    UserNotFound,
+    #[error("Goal not found")]
+    GoalNotFound,
+    #[error("Internal error")]
+    Internal(#[from] anyhow::Error),
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        match self {
+            AppError::NotFound => StatusCode::NOT_FOUND.into_response(),
+            AppError::UserNotFound => StatusCode::NOT_FOUND.into_response(),
+            AppError::GoalNotFound => StatusCode::NOT_FOUND.into_response(),
+            AppError::Internal(e) => {
+                tracing::error!("internal error: {e:#}");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        }
+    }
+}
 
 pub async fn req_get_goal_summary(p: Path<UserGoalPath>) -> String {
     let Path(path) = p;
@@ -18,54 +49,65 @@ pub async fn req_get_goal_summary(p: Path<UserGoalPath>) -> String {
 }
 
 #[axum::debug_handler]
-pub async fn req_post_goal_contribution(
+pub async fn req_post_goal_contribution_handler(
     p: Path<UserGoalPath>,
-    q: Query<GoalContribution>,
+    q: Query<GoalContributionSetQuery>,
     s: State<AppState>,
-) -> String {
+) -> Result<String, AppError> {
     let Path(path) = p;
-    let Query(data) = q;
+    let Query(query) = q;
     let State(state) = s;
-    // Map USER -> Check user has goal -> update goal -> return response
 
-    let user: User = map_user(path.username, &state.db).await?;
-    let mut goal: Goal = map_goal(&user, path.goal, &state.db);
-    let update_response: String = update_goal(&user, &mut goal);
-    update_response
-    // format!(
-    //     "goal: {} user: {} | contribution: {} date: {}",
-    //     path.goal, path.username, data.contribution, data.date
-    // )
-}
+    let user: User = map_user(path.username, &state.db)
+        .await?
+        .ok_or(AppError::UserNotFound)?;
+    let goal: Goal = map_goal(&user, path.goal, &state.db)
+        .await?
+        .ok_or(AppError::GoalNotFound)?;
 
-async fn map_user(username: Username, db: &Db) -> anyhow::Result<User> {
-    if let Some(user_row) = db.find_user(&username).await? {
-        let goal_rows: Vec<GoalRow> = db.get_goals(&user_row).await?;
-        let goals: Vec<Goal> = assign_goals(goal_rows);
-        Ok(User::new(user_row.username, goals_rows))
-    }
-    todo!();
-}
-
-fn assign_goals(goal_rows: Vec<GoalRow>) -> Vec<Goal> {
-    goal_rows.into_iter().map(|goal_row| {
-        Goal::new(
-            dto::GoalId(goal_row.id_name),
-            dto::GoalName(goal_row.display_name),
-            dto::GoalUnit(goal_row.unit_id),
-        )
-        todo!("Dodac konstruktory dto");
+    Ok(match add_contribution(&goal, &query, &state.db).await? {
+        Some(contribution) => format!("Contribution already exists: {}", contribution),
+        None => format!("Succesfully added your contribution!"),
     })
 }
 
-fn map_goal(user: &User, goal: GoalId, db: &Db) -> Goal {
-    todo!()
+async fn map_user(username: Username, db: &Db) -> anyhow::Result<Option<User>> {
+    if let Some(user_row) = db.find_user(&username).await? {
+        return Ok(Some(User::from(user_row)));
+    }
+    Ok(None)
 }
 
-fn update_goal(user: &User, goal: &mut Goal) -> String {
-    todo!()
+async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> anyhow::Result<Option<Goal>> {
+    if let Some(goal_row) = db.find_goal(&user.username, &goal_id).await? {
+        return Ok(Some(Goal::from(goal_row)));
+    }
+    Ok(None)
 }
-
-async fn handle_set_contribution(user: User, goal: Goal, contribution: Contribution) {
-    todo!();
+async fn map_contrib(
+    goal: &Goal,
+    contrib_date: Date,
+    db: &Db,
+) -> anyhow::Result<Option<Contribution>> {
+    if let Some(contrib_row) = db.find_contrib(&goal.id, &contrib_date).await? {
+        return Ok(Some(Contribution::from(contrib_row)));
+    }
+    Ok(None)
+}
+async fn add_contribution(
+    goal: &Goal,
+    contribution_query: &GoalContributionSetQuery,
+    db: &Db,
+) -> anyhow::Result<Option<Contribution>> {
+    let contribution = Contribution {
+        contribution: contribution_query.contribution,
+        date: contribution_query.date,
+    };
+    if let Some(existing_contrib) = db
+        .insert_contribution(&goal, &contribution, contribution_query.overwrite)
+        .await?
+    {
+        return Ok(Some(Contribution::from(existing_contrib)));
+    }
+    Ok(None)
 }

@@ -1,35 +1,30 @@
 use sqlx::SqlitePool;
 
 use crate::{
-    api::structs::User,
-    dto::{Date, Username},
+    api::structs::{Contribution, Goal, User},
+    dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username},
 };
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct UserRow {
-    pub(crate) id: i64,
-    pub(crate) username: String,
-    pub(crate) display_name: String,
+    pub(crate) id: Id,
+    pub(crate) username: Username,
+    pub(crate) display_name: DisplayName,
 }
 #[derive(Debug, sqlx::FromRow)]
 pub struct GoalRow {
-    pub(crate) id: i64,
-    pub(crate) id_name: String,
-    pub(crate) display_name: String,
-    pub(crate) unit_id: String,
+    pub(crate) id: Id,
+    pub(crate) id_name: GoalNameId,
+    pub(crate) display_name: GoalNameDisplay,
+    pub(crate) unit: GoalUnit,
     pub(crate) user_id: i64,
 }
 #[derive(Debug, sqlx::FromRow)]
-pub struct UnitRow {
-    pub(crate) id: i64,
-    pub(crate) goal_id: i64,
-    pub(crate) goal_unit: String,
-}
-#[derive(Debug, sqlx::FromRow)]
 pub struct ContributionRow {
-    pub(crate) id: i64,
+    pub(crate) id: Id,
     pub(crate) date: Date,
     pub(crate) contribution: u32,
+    pub(crate) goal_id: Id,
 }
 #[derive(Debug, Clone)]
 pub struct Db {
@@ -49,6 +44,69 @@ impl Db {
                 .await?,
         ))
     }
+    pub(crate) async fn find_goal(
+        &self,
+        username: &Username,
+        goal: &GoalNameId,
+    ) -> anyhow::Result<Option<GoalRow>> {
+        Ok(
+            Some(sqlx::query_as::<_, GoalRow>(
+                "SELECT id, id_name, unit_id FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
+            )
+                .bind(username).bind(goal)
+            .fetch_one(&self.pool)
+            .await?
+            ))
+    }
+
+    pub(crate) async fn find_contrib(
+        &self,
+        goal_id: &Id,
+        date: &Date,
+    ) -> anyhow::Result<Option<ContributionRow>> {
+        Ok(
+            Some(sqlx::query_as::<_, ContributionRow>(
+                "SELECT date, contribution from contributions c JOIN goals g on g.id = c.goal_id WHERE g.id = ? AND date = ?"
+            )
+                .bind(goal_id).bind(date)
+            .fetch_one(&self.pool)
+            .await?
+            ))
+    }
+
+    /*
+     * Returns None if contribution didn't exist & previous ContributionRow
+     */
+    pub(crate) async fn insert_contribution(
+        &self,
+        goal: &Goal,
+        contribution: &Contribution,
+        overwrite: bool,
+    ) -> anyhow::Result<Option<ContributionRow>> {
+        const INSERT_OR_UPDATE: &str =
+            "INSERT INTO contributions (date, contribution, goal_id) VALUES (?, ?, ?)
+     ON CONFLICT (date, goal_id) DO UPDATE SET contribution = excluded.contribution";
+        const INSERT_OR_SKIP: &str = "INSERT INTO scores (date, contribution) VALUES (?, ?)
+     ON CONFLICT (date, goal_id) DO NOTHING";
+
+        let sql = if overwrite {
+            INSERT_OR_UPDATE
+        } else {
+            INSERT_OR_SKIP
+        };
+        let request = sqlx::query(sql)
+            .bind(&contribution.date)
+            .bind(&contribution.contribution)
+            .bind(&goal.id)
+            .execute(&self.pool)
+            .await?;
+
+        if request.rows_affected() == 0 {
+            return Ok(self.find_contrib(&goal.id, &contribution.date).await?);
+        };
+
+        Ok(None)
+    }
 
     pub(crate) async fn get_goals(&self, user: &UserRow) -> anyhow::Result<Vec<GoalRow>> {
         Ok(
@@ -59,5 +117,32 @@ impl Db {
             .fetch_all(&self.pool)
             .await?
         )
+    }
+}
+
+impl From<GoalRow> for Goal {
+    fn from(value: GoalRow) -> Self {
+        Self {
+            id: value.id,
+            name_id: value.id_name,
+            name_display: value.display_name,
+            unit: value.unit,
+        }
+    }
+}
+impl From<UserRow> for User {
+    fn from(value: UserRow) -> Self {
+        Self {
+            username: value.username,
+        }
+    }
+}
+
+impl From<ContributionRow> for Contribution {
+    fn from(value: ContributionRow) -> Self {
+        Self {
+            date: value.date,
+            contribution: value.contribution,
+        }
     }
 }

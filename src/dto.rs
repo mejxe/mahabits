@@ -1,101 +1,84 @@
 use anyhow::bail;
-use chrono::{DateTime, Utc};
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
 // Newtypes
 #[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[serde(transparent)]
+#[sqlx(transparent)]
+pub struct Id(i64);
+
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct Username(String);
+
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[serde(try_from = "String")]
+#[sqlx(transparent)]
+pub struct DisplayName(String);
+
 #[derive(Debug, Deserialize, Serialize, Display)]
 pub struct ApiKey(String);
-#[derive(Debug, Deserialize, Serialize, Display, sqlx::Type)]
+
+#[derive(Debug, Deserialize, Serialize, Display, sqlx::Type, Clone, Copy)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct Date(chrono::NaiveDate);
 
-#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type, PartialEq)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
-pub struct GoalId(String);
+pub struct GoalNameId(String);
 
 #[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
-pub struct GoalName(String);
+pub struct GoalNameDisplay(String);
 
 #[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct GoalUnit(String);
 
-// DTO's
+// Constructors
 
-#[derive(Debug, Deserialize)]
-pub struct UserCreateDetails {
-    pub name: Username,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UserGoalPath {
-    pub username: Username,
-    pub goal: GoalId,
-}
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UserGoalDatePath {
-    pub name: Username,
-    pub id: GoalId,
-    pub date: Date,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserCreateResponse {
-    pub api_key: ApiKey,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct GoalCreateDetails {
-    pub id: GoalId,
-    pub name: GoalName,
-    pub unit: GoalUnit,
-}
-#[derive(Debug, Deserialize)]
-pub struct GoalDetails {
-    pub name: GoalName,
-    pub created_at: Date,
-    pub contributions_sum: u32,
-}
-#[derive(Debug, Deserialize)]
-pub struct GoalContribution {
-    pub contribution: u32,
-    pub date: Date,
-}
-
-impl TryFrom<String> for Username {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+impl Username {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
         if value.len() < 3 || value.len() > 10 {
             bail!("Username not in the correct range.");
+        }
+        if !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            bail!("Username may only contain ASCII letters, digits, '-' and '_'.");
         }
         Ok(Username(value))
     }
 }
 
-impl TryFrom<String> for GoalId {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() < 3 || value.len() > 10 {
-            bail!("Goal id not in the correct range.");
+impl DisplayName {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
+        let len = value.chars().count();
+        if !(2..=40).contains(&len) {
+            bail!("Display name must be between 2 and 40 characters.");
         }
-        Ok(GoalId(value))
+        Ok(DisplayName(value))
     }
 }
-impl TryFrom<String> for GoalUnit {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+
+impl GoalNameId {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
+        if value.len() < 3 || value.len() > 10 {
+            bail!("Goal name id not in the correct range.");
+        }
+        Ok(GoalNameId(value))
+    }
+}
+
+impl GoalUnit {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
         if value.len() < 3 || value.len() > 10 {
             bail!("Goal id not in the correct range.");
         }
@@ -103,32 +86,87 @@ impl TryFrom<String> for GoalUnit {
     }
 }
 
-impl TryFrom<String> for GoalName {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+impl GoalNameDisplay {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
         if value.len() < 1 || value.len() > 50 {
             bail!("Goal name not in the correct range.");
         }
-        Ok(GoalName(value))
+        Ok(GoalNameDisplay(value))
     }
 }
 
-impl TryFrom<String> for ApiKey {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+impl ApiKey {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
         if value.len() != 10 {
             bail!("Incorrect API Key");
         };
         Ok(ApiKey(value))
     }
 }
-impl TryFrom<String> for Date {
-    type Error = anyhow::Error;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+
+impl Date {
+    pub fn try_new(value: String) -> anyhow::Result<Self> {
         if value.len() != 8 {
             bail!("Incorrect date format!");
         };
         let date = chrono::NaiveDate::parse_from_str(&value, "%Y%m%d")?;
         Ok(Date(date))
+    }
+}
+
+// TryFrom
+
+impl TryFrom<String> for Username {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<String> for DisplayName {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<String> for GoalNameId {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl From<i64> for Id {
+    fn from(value: i64) -> Self {
+        Id(value)
+    }
+}
+
+impl TryFrom<String> for GoalUnit {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<String> for GoalNameDisplay {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<String> for ApiKey {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<String> for Date {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
     }
 }
