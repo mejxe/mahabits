@@ -2,13 +2,16 @@ use std::collections::HashMap;
 
 use anyhow::{anyhow, bail};
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use serde::Serialize;
+use serde_json::json;
 
 use super::{
-    requests::{GoalContributionSetQuery, UserGoalPath},
+    requests::{GoalContributionSetQuery, GoalSummaryPath, UserGoalPath},
     structs::*,
 };
 use crate::{
@@ -25,27 +28,62 @@ pub(crate) enum AppError {
     UserNotFound,
     #[error("Goal not found")]
     GoalNotFound,
+    #[error("Contribution already exists: {{{0} {1}}}")]
+    ContributionAlreadyExists(Contribution, GoalUnit),
     #[error("Internal error")]
     Internal(#[from] anyhow::Error),
 }
 
-impl IntoResponse for AppError {
+#[derive(Debug)]
+pub struct ApiResponse<T>(StatusCode, T);
+
+impl<T: Serialize> IntoResponse for ApiResponse<T> {
     fn into_response(self) -> Response {
-        match self {
-            AppError::NotFound => StatusCode::NOT_FOUND.into_response(),
-            AppError::UserNotFound => StatusCode::NOT_FOUND.into_response(),
-            AppError::GoalNotFound => StatusCode::NOT_FOUND.into_response(),
-            AppError::Internal(e) => {
-                tracing::error!("internal error: {e:#}");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            }
-        }
+        (self.0, Json(json!({"response": self.1}))).into_response()
     }
 }
 
-pub async fn req_get_goal_summary(p: Path<UserGoalPath>) -> String {
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let status = match &self {
+            AppError::NotFound => StatusCode::NOT_FOUND,
+            AppError::UserNotFound => StatusCode::NOT_FOUND,
+            AppError::GoalNotFound => StatusCode::NOT_FOUND,
+            AppError::ContributionAlreadyExists(_, _) => StatusCode::CONFLICT,
+            AppError::Internal(e) => {
+                tracing::error!("internal error: {e:#}");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        (
+            status,
+            Json(json!({"error": self.to_string(), "retryable" : false})),
+        )
+            .into_response()
+    }
+}
+
+pub async fn req_get_goal_summary(
+    p: Path<GoalSummaryPath>,
+    s: State<AppState>,
+) -> Result<ApiResponse<serde_json::Value>, AppError> {
     let Path(path) = p;
-    format!("username: {} graph: {}", path.username, path.goal)
+    let State(state) = s;
+
+    let user: User = map_user(path.username, &state.db)
+        .await?
+        .ok_or(AppError::UserNotFound)?;
+
+    let goal: Goal = map_goal(&user, path.goal, &state.db)
+        .await?
+        .ok_or(AppError::GoalNotFound)?;
+
+    let response = match path.verbose {
+        true => json!({"todo": true}),
+        false => json!(goal),
+    };
+
+    Ok(ApiResponse(StatusCode::OK, response))
 }
 
 #[axum::debug_handler]
@@ -53,7 +91,7 @@ pub async fn req_post_goal_contribution_handler(
     p: Path<UserGoalPath>,
     q: Query<GoalContributionSetQuery>,
     s: State<AppState>,
-) -> Result<String, AppError> {
+) -> Result<ApiResponse<String>, AppError> {
     let Path(path) = p;
     let Query(query) = q;
     let State(state) = s;
@@ -65,10 +103,17 @@ pub async fn req_post_goal_contribution_handler(
         .await?
         .ok_or(AppError::GoalNotFound)?;
 
-    Ok(match add_contribution(&goal, &query, &state.db).await? {
-        Some(contribution) => format!("Contribution already exists: {}", contribution),
-        None => format!("Succesfully added your contribution!"),
-    })
+    match add_contribution(&goal, &query, &state.db).await? {
+        Some(contribution) => {
+            return Err(AppError::ContributionAlreadyExists(contribution, goal.unit));
+        }
+        None => {
+            return Ok(ApiResponse(
+                StatusCode::OK,
+                format!("Your contribution was added"),
+            ));
+        }
+    }
 }
 
 async fn map_user(username: Username, db: &Db) -> anyhow::Result<Option<User>> {

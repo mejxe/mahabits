@@ -14,6 +14,13 @@ pub struct UserGoalPath {
     pub goal: GoalNameId,
 }
 #[derive(Debug, Serialize, Deserialize)]
+pub struct GoalSummaryPath {
+    pub username: Username,
+    pub goal: GoalNameId,
+    #[serde(default)]
+    pub verbose: bool,
+}
+#[derive(Debug, Serialize, Deserialize)]
 pub struct UserGoalDatePath {
     pub name: Username,
     pub id: GoalNameId,

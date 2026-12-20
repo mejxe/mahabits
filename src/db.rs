@@ -41,14 +41,12 @@ impl Db {
         Ok(())
     }
     pub async fn find_user(&self, username: &Username) -> anyhow::Result<Option<UserRow>> {
-        Ok(Some(
-            sqlx::query_as::<_, UserRow>(
-                "SELECT id, username, display_name FROM users WHERE username = ?",
-            )
-            .bind(username)
-            .fetch_one(&self.pool)
-            .await?,
-        ))
+        Ok(sqlx::query_as::<_, UserRow>(
+            "SELECT id, username, display_name FROM users WHERE username = ?",
+        )
+        .bind(username)
+        .fetch_optional(&self.pool)
+        .await?)
     }
     pub(crate) async fn find_goal(
         &self,
@@ -56,13 +54,13 @@ impl Db {
         goal: &GoalNameId,
     ) -> anyhow::Result<Option<GoalRow>> {
         Ok(
-            Some(sqlx::query_as::<_, GoalRow>(
+            sqlx::query_as::<_, GoalRow>(
                 "SELECT g.id, g.id_name, g.display_name, unit, g.user_id FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
             )
                 .bind(username).bind(goal)
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await?
-            ))
+            )
     }
 
     pub(crate) async fn find_contrib(
@@ -71,13 +69,13 @@ impl Db {
         date: &Date,
     ) -> anyhow::Result<Option<ContributionRow>> {
         Ok(
-            Some(sqlx::query_as::<_, ContributionRow>(
+            sqlx::query_as::<_, ContributionRow>(
                 "SELECT c.id, c.date, c.value, c.goal_id FROM contributions c JOIN goals g on g.id = c.goal_id WHERE g.id = ? AND date = ?"
             )
                 .bind(goal_id).bind(date)
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await?
-            ))
+            )
     }
 
     /*
