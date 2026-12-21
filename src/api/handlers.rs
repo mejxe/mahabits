@@ -1,37 +1,58 @@
-use std::collections::HashMap;
-
-use anyhow::{anyhow, bail};
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    requests::{GoalContributionSetQuery, GoalSummaryPath, UserGoalPath},
+    AuthUser,
+    requests::{
+        GoalContributionPostQuery, GoalCreatePath, GoalCreateQuery, GoalSummaryPath,
+        UserCreateDetailsQuery, UserGoalPath,
+    },
+    responses::UserCreateResponse,
     structs::*,
 };
 use crate::{
     AppState,
-    db::{Db, GoalRow},
-    dto::{Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
+    api::{EncryptedApiKey, responses::GoalDetailsResponse},
+    db::{Db, DbError, GoalRow},
+    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
 };
 
 #[derive(thiserror::Error, Debug)]
-pub(crate) enum AppError {
+pub enum AppError {
     #[error("Not found")]
     NotFound,
     #[error("User not found")]
     UserNotFound,
+    #[error("User with that name already exists")]
+    UserAlreadyExists,
+    #[error("Goal with that name already exists")]
+    GoalAlreadyExists,
     #[error("Goal not found")]
     GoalNotFound,
     #[error("Contribution already exists: {{{0} {1}}}")]
     ContributionAlreadyExists(Contribution, GoalUnit),
+    #[error("Authentication failed, please check your api key.")]
+    IncorrectAuthentication,
     #[error("Internal error")]
     Internal(#[from] anyhow::Error),
+}
+
+impl From<DbError> for AppError {
+    fn from(value: DbError) -> Self {
+        match value {
+            DbError::SQLGenericError(e) => AppError::Internal(e.into()),
+            DbError::UserUniqueConstraintViolated => AppError::UserAlreadyExists,
+            DbError::GoalUniqueConstraintViolated => AppError::GoalAlreadyExists,
+            DbError::DataNotFound => AppError::NotFound,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -50,6 +71,9 @@ impl IntoResponse for AppError {
             AppError::UserNotFound => StatusCode::NOT_FOUND,
             AppError::GoalNotFound => StatusCode::NOT_FOUND,
             AppError::ContributionAlreadyExists(_, _) => StatusCode::CONFLICT,
+            AppError::UserAlreadyExists => StatusCode::CONFLICT,
+            AppError::GoalAlreadyExists => StatusCode::CONFLICT,
+            AppError::IncorrectAuthentication => StatusCode::UNAUTHORIZED,
             AppError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -77,10 +101,14 @@ pub async fn req_get_goal_summary(
     let goal: Goal = map_goal(&user, path.goal, &state.db)
         .await?
         .ok_or(AppError::GoalNotFound)?;
+    let contribution_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
 
     let response = match path.verbose {
         true => json!({"todo": true}),
-        false => json!(goal),
+        false => json!(GoalDetailsResponse::from_goal_and_sum(
+            &goal,
+            contribution_sum
+        )),
     };
 
     Ok(ApiResponse(StatusCode::OK, response))
@@ -89,17 +117,15 @@ pub async fn req_get_goal_summary(
 #[axum::debug_handler]
 pub async fn req_post_goal_contribution_handler(
     p: Path<UserGoalPath>,
-    q: Query<GoalContributionSetQuery>,
+    q: Query<GoalContributionPostQuery>,
     s: State<AppState>,
+    auth_user: AuthUser,
 ) -> Result<ApiResponse<String>, AppError> {
     let Path(path) = p;
     let Query(query) = q;
     let State(state) = s;
 
-    let user: User = map_user(path.username, &state.db)
-        .await?
-        .ok_or(AppError::UserNotFound)?;
-    let goal: Goal = map_goal(&user, path.goal, &state.db)
+    let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db)
         .await?
         .ok_or(AppError::GoalNotFound)?;
 
@@ -114,6 +140,51 @@ pub async fn req_post_goal_contribution_handler(
             ));
         }
     }
+}
+pub async fn req_user_create_handler(
+    q: Query<UserCreateDetailsQuery>,
+    s: State<AppState>,
+) -> Result<ApiResponse<UserCreateResponse>, AppError> {
+    let Query(query) = q;
+    let State(state) = s;
+
+    let api_key = ApiKey::generate_key();
+    let encrypted_api_key = EncryptedApiKey::encrypt(&api_key);
+
+    state
+        .db
+        .create_user(&query.username, &query.display_name, &encrypted_api_key)
+        .await?;
+    Ok(ApiResponse(
+        StatusCode::OK,
+        UserCreateResponse {
+            api_key,
+            created_at: Utc::now(),
+        },
+    ))
+}
+pub async fn req_goal_create_handler(
+    p: Path<GoalCreatePath>,
+    q: Query<GoalCreateQuery>,
+    s: State<AppState>,
+    auth_user: AuthUser,
+) -> Result<ApiResponse<serde_json::Value>, AppError> {
+    let Path(path) = p;
+    let Query(query) = q;
+    let State(state) = s;
+
+    let date = Date::now();
+    state
+        .db
+        .create_goal(
+            &query.id_name,
+            &query.display_name,
+            &query.unit,
+            &auth_user.user.id,
+            &date,
+        )
+        .await?;
+    Ok(ApiResponse(StatusCode::OK, json!({"createdAt": date})))
 }
 
 async fn map_user(username: Username, db: &Db) -> anyhow::Result<Option<User>> {
@@ -141,7 +212,7 @@ async fn map_contrib(
 }
 async fn add_contribution(
     goal: &Goal,
-    contribution_query: &GoalContributionSetQuery,
+    contribution_query: &GoalContributionPostQuery,
     db: &Db,
 ) -> anyhow::Result<Option<Contribution>> {
     let contribution = Contribution {

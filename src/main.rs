@@ -2,7 +2,10 @@ use axum::{
     Router,
     extract::{Path, Query},
 };
-use mahabits::{AppState, api::routes::goal_router};
+use mahabits::{
+    AppState,
+    api::routes::{goal_create_router, goal_use_router},
+};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -13,7 +16,10 @@ async fn main() {
     let state = AppState::try_create().await.expect("Masakra");
     state.db.migrate().await.unwrap();
 
-    let app = Router::new().nest("/users", goal_router().with_state(state));
+    let app = Router::new()
+        .nest("/users", goal_use_router())
+        .nest("/goals", goal_create_router())
+        .with_state(state);
 
     // run our app with hyper, listening globally on port 3000
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();

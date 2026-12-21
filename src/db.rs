@@ -1,15 +1,30 @@
 use sqlx::SqlitePool;
 
 use crate::{
-    api::structs::{Contribution, Goal, User},
-    dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username},
+    api::{
+        EncryptedApiKey,
+        structs::{Contribution, Goal, User},
+    },
+    dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username},
 };
+#[derive(thiserror::Error, Debug)]
+pub enum DbError {
+    #[error("SQL generic error")]
+    SQLGenericError(#[from] sqlx::Error),
+    #[error("User's unique constrain was violated")]
+    UserUniqueConstraintViolated,
+    #[error("Goal's unique constrain was violated")]
+    GoalUniqueConstraintViolated,
+    #[error("No matching data was found")]
+    DataNotFound,
+}
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct UserRow {
     pub(crate) id: Id,
     pub(crate) username: Username,
     pub(crate) display_name: DisplayName,
+    pub(crate) api_key: EncryptedApiKey,
 }
 #[derive(Debug, sqlx::FromRow)]
 pub struct GoalRow {
@@ -17,6 +32,7 @@ pub struct GoalRow {
     pub(crate) id_name: GoalNameId,
     pub(crate) display_name: GoalNameDisplay,
     pub(crate) unit: GoalUnit,
+    pub(crate) created_at: Date,
     pub(crate) user_id: Id,
 }
 #[derive(Debug, sqlx::FromRow)]
@@ -42,7 +58,7 @@ impl Db {
     }
     pub async fn find_user(&self, username: &Username) -> anyhow::Result<Option<UserRow>> {
         Ok(sqlx::query_as::<_, UserRow>(
-            "SELECT id, username, display_name FROM users WHERE username = ?",
+            "SELECT id, username, display_name, api_key FROM users WHERE username = ?",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -55,7 +71,7 @@ impl Db {
     ) -> anyhow::Result<Option<GoalRow>> {
         Ok(
             sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
+                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
             )
                 .bind(username).bind(goal)
             .fetch_optional(&self.pool)
@@ -123,6 +139,64 @@ impl Db {
             .await?
         )
     }
+
+    pub(crate) async fn create_user(
+        &self,
+        username: &Username,
+        display_name: &DisplayName,
+        api_key: &EncryptedApiKey,
+    ) -> Result<(), DbError> {
+        let request = sqlx::query("INSERT INTO users(username, display_name, api_key) VALUES (?, ?, ?) ON CONFLICT (username) DO NOTHING")
+            .bind(&username)
+            .bind(&display_name)
+            .bind(&api_key)
+            .execute(&self.pool)
+            .await?;
+        if request.rows_affected() == 0 {
+            return Err(DbError::UserUniqueConstraintViolated);
+        }
+        Ok(())
+    }
+    pub(crate) async fn create_goal(
+        &self,
+        name_id: &GoalNameId,
+        name_display: &GoalNameDisplay,
+        unit: &GoalUnit,
+        user_id: &Id,
+        date: &Date,
+    ) -> Result<(), DbError> {
+        let request =
+            sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id_name, user_id) DO NOTHING")
+                .bind(&name_id)
+                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date)
+                .execute(&self.pool)
+                .await?;
+
+        if request.rows_affected() == 0 {
+            return Err(DbError::GoalUniqueConstraintViolated);
+        }
+        Ok(())
+    }
+    pub(crate) async fn get_goal_contribution_sum(&self, goal_id: &Id) -> Result<u32, DbError> {
+        let request = sqlx::query_scalar("SELECT SUM(value) FROM goals g INNER JOIN contributions c on g.id = c.goal_id WHERE g.id = ?").bind(&goal_id).fetch_one(&self.pool).await?;
+        Ok(request)
+    }
+    pub(crate) async fn verify_api_key(
+        &self,
+        username: &Username,
+        key: &EncryptedApiKey,
+    ) -> Result<UserRow, DbError> {
+        let request = sqlx::query_as::<_, UserRow>("SELECT id, username, display_name, api_key FROM users u where u.username = ? AND u.api_key = ?")
+            .bind(&username)
+            .bind(&key)
+            .fetch_optional(&self.pool).await?;
+
+        if let Some(user) = request {
+            return Ok(user);
+        } else {
+            return Err(DbError::DataNotFound);
+        };
+    }
 }
 
 impl From<GoalRow> for Goal {
@@ -132,13 +206,16 @@ impl From<GoalRow> for Goal {
             name_id: value.id_name,
             name_display: value.display_name,
             unit: value.unit,
+            created_at: value.created_at,
         }
     }
 }
 impl From<UserRow> for User {
     fn from(value: UserRow) -> Self {
         Self {
+            id: value.id,
             username: value.username,
+            display_name: value.display_name,
         }
     }
 }

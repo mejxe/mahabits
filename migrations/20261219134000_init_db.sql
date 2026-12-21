@@ -1,14 +1,16 @@
 CREATE TABLE users (
        id INTEGER PRIMARY KEY NOT NULL,
        username TEXT NOT NULL UNIQUE,
-       display_name TEXT NOT NULL
+       display_name TEXT NOT NULL,
+       api_key BLOB NOT NULL UNIQUE
 );
 
 CREATE TABLE goals (
        id INTEGER PRIMARY KEY NOT NULL,
-       id_name TEXT UNIQUE NOT NULL,
+       id_name TEXT NOT NULL,
        display_name TEXT NOT NULL,
        unit TEXT NOT NULL,
+       created_at TEXT NOT NULL,
        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        UNIQUE (user_id, id_name)
 );

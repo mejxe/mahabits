@@ -3,10 +3,13 @@ use std::collections::HashMap;
 use derive_more::Display;
 use serde::Serialize;
 
-use crate::dto::{Date, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username};
+use crate::dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username};
 
+#[derive(Debug)]
 pub struct User {
+    pub id: Id,
     pub username: Username,
+    pub display_name: DisplayName,
 }
 
 #[derive(Display, Debug)]
@@ -24,6 +27,8 @@ pub struct Goal {
     pub name_id: GoalNameId,
     #[serde(rename = "nameDisplay")]
     pub name_display: GoalNameDisplay,
+    #[serde(rename = "createdAt")]
+    pub created_at: Date,
     #[serde(rename = "unit")]
     pub unit: GoalUnit,
 }

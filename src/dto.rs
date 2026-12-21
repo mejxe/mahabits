@@ -1,4 +1,6 @@
 use anyhow::bail;
+use axum::body::Bytes;
+use chrono::Utc;
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
@@ -18,13 +20,21 @@ pub struct Username(String);
 #[sqlx(transparent)]
 pub struct DisplayName(String);
 
-#[derive(Debug, Deserialize, Serialize, Display)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[sqlx(transparent)]
+#[serde(try_from = "String")]
 pub struct ApiKey(String);
 
 #[derive(Debug, Deserialize, Serialize, Display, sqlx::Type, Clone, Copy)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct Date(chrono::NaiveDate);
+
+impl Date {
+    pub fn now() -> Date {
+        Date(Utc::now().date_naive())
+    }
+}
 
 #[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type, PartialEq)]
 #[serde(try_from = "String")]
@@ -97,10 +107,13 @@ impl GoalNameDisplay {
 
 impl ApiKey {
     pub fn try_new(value: String) -> anyhow::Result<Self> {
-        if value.len() != 10 {
+        if value.len() != 22 {
             bail!("Incorrect API Key");
         };
         Ok(ApiKey(value))
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
     }
 }
 
