@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -11,8 +11,8 @@ use serde_json::json;
 use super::{
     AuthUser,
     requests::{
-        GoalContributionPostQuery, GoalCreatePath, GoalCreateQuery, GoalSummaryPath,
-        UserCreateDetailsQuery, UserGoalPath,
+        GoalContributionGetPath, GoalContributionPostBody, GoalCreateBody, GoalCreatePath,
+        GoalSummaryPath, UserCreateDetailsBody, UserGoalPath,
     },
     responses::UserCreateResponse,
     structs::*,
@@ -36,6 +36,8 @@ pub enum AppError {
     GoalAlreadyExists,
     #[error("Goal not found")]
     GoalNotFound,
+    #[error("Contribution not found")]
+    ContributionNotFound,
     #[error("Contribution already exists: {{{0} {1}}}")]
     ContributionAlreadyExists(Contribution, GoalUnit),
     #[error("Authentication failed, please check your api key.")]
@@ -70,6 +72,7 @@ impl IntoResponse for AppError {
             AppError::NotFound => StatusCode::NOT_FOUND,
             AppError::UserNotFound => StatusCode::NOT_FOUND,
             AppError::GoalNotFound => StatusCode::NOT_FOUND,
+            AppError::ContributionNotFound => StatusCode::NOT_FOUND,
             AppError::ContributionAlreadyExists(_, _) => StatusCode::CONFLICT,
             AppError::UserAlreadyExists => StatusCode::CONFLICT,
             AppError::GoalAlreadyExists => StatusCode::CONFLICT,
@@ -91,6 +94,21 @@ pub async fn req_get_goal_summary(
     p: Path<GoalSummaryPath>,
     s: State<AppState>,
 ) -> Result<ApiResponse<serde_json::Value>, AppError> {
+    get_goal_summary(p, s, false).await
+}
+
+pub async fn req_get_goal_summary_verbose(
+    p: Path<GoalSummaryPath>,
+    s: State<AppState>,
+) -> Result<ApiResponse<serde_json::Value>, AppError> {
+    get_goal_summary(p, s, true).await
+}
+
+async fn get_goal_summary(
+    p: Path<GoalSummaryPath>,
+    s: State<AppState>,
+    verbose: bool,
+) -> Result<ApiResponse<serde_json::Value>, AppError> {
     let Path(path) = p;
     let State(state) = s;
 
@@ -103,7 +121,7 @@ pub async fn req_get_goal_summary(
         .ok_or(AppError::GoalNotFound)?;
     let contribution_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
 
-    let response = match path.verbose {
+    let response = match verbose {
         true => json!({"todo": true}),
         false => json!(GoalDetailsResponse::from_goal_and_sum(
             &goal,
@@ -113,23 +131,45 @@ pub async fn req_get_goal_summary(
 
     Ok(ApiResponse(StatusCode::OK, response))
 }
+#[axum::debug_handler]
+pub async fn req_get_goal_contribution_handler(
+    p: Path<GoalContributionGetPath>,
+    s: State<AppState>,
+) -> Result<ApiResponse<Contribution>, AppError> {
+    let Path(path) = p;
+    let State(state) = s;
+
+    let user: User = map_user(path.username, &state.db)
+        .await?
+        .ok_or(AppError::UserNotFound)?;
+
+    let goal: Goal = map_goal(&user, path.goal, &state.db)
+        .await?
+        .ok_or(AppError::GoalNotFound)?;
+
+    let contribution: Contribution = map_contrib(&goal, path.date, &state.db)
+        .await?
+        .ok_or(AppError::ContributionNotFound)?;
+
+    Ok(ApiResponse(StatusCode::OK, contribution))
+}
 
 #[axum::debug_handler]
 pub async fn req_post_goal_contribution_handler(
     p: Path<UserGoalPath>,
-    q: Query<GoalContributionPostQuery>,
     s: State<AppState>,
     auth_user: AuthUser,
+    b: Json<GoalContributionPostBody>,
 ) -> Result<ApiResponse<String>, AppError> {
     let Path(path) = p;
-    let Query(query) = q;
     let State(state) = s;
+    let Json(body) = b;
 
     let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db)
         .await?
         .ok_or(AppError::GoalNotFound)?;
 
-    match add_contribution(&goal, &query, &state.db).await? {
+    match add_contribution(&goal, &body, &state.db).await? {
         Some(contribution) => {
             return Err(AppError::ContributionAlreadyExists(contribution, goal.unit));
         }
@@ -142,18 +182,18 @@ pub async fn req_post_goal_contribution_handler(
     }
 }
 pub async fn req_user_create_handler(
-    q: Query<UserCreateDetailsQuery>,
     s: State<AppState>,
+    b: Json<UserCreateDetailsBody>,
 ) -> Result<ApiResponse<UserCreateResponse>, AppError> {
-    let Query(query) = q;
     let State(state) = s;
+    let Json(body) = b;
 
     let api_key = ApiKey::generate_key();
     let encrypted_api_key = EncryptedApiKey::encrypt(&api_key);
 
     state
         .db
-        .create_user(&query.username, &query.display_name, &encrypted_api_key)
+        .create_user(&body.username, &body.display_name, &encrypted_api_key)
         .await?;
     Ok(ApiResponse(
         StatusCode::OK,
@@ -165,21 +205,21 @@ pub async fn req_user_create_handler(
 }
 pub async fn req_goal_create_handler(
     p: Path<GoalCreatePath>,
-    q: Query<GoalCreateQuery>,
     s: State<AppState>,
     auth_user: AuthUser,
+    b: Json<GoalCreateBody>,
 ) -> Result<ApiResponse<serde_json::Value>, AppError> {
     let Path(path) = p;
-    let Query(query) = q;
     let State(state) = s;
+    let Json(body) = b;
 
     let date = Date::now();
     state
         .db
         .create_goal(
-            &query.id_name,
-            &query.display_name,
-            &query.unit,
+            &body.id_name,
+            &body.display_name,
+            &body.unit,
             &auth_user.user.id,
             &date,
         )
@@ -212,15 +252,15 @@ async fn map_contrib(
 }
 async fn add_contribution(
     goal: &Goal,
-    contribution_query: &GoalContributionPostQuery,
+    contribution_body: &GoalContributionPostBody,
     db: &Db,
 ) -> anyhow::Result<Option<Contribution>> {
     let contribution = Contribution {
-        contribution: contribution_query.contribution,
-        date: contribution_query.date,
+        value: contribution_body.contribution,
+        date: contribution_body.date,
     };
     if let Some(existing_contrib) = db
-        .insert_contribution(&goal, &contribution, contribution_query.overwrite)
+        .insert_contribution(&goal, &contribution, contribution_body.overwrite)
         .await?
     {
         return Ok(Some(Contribution::from(existing_contrib)));

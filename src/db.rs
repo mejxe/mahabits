@@ -117,7 +117,7 @@ impl Db {
         };
         let request = sqlx::query(sql)
             .bind(&contribution.date)
-            .bind(&contribution.contribution)
+            .bind(&contribution.value)
             .bind(&goal.id)
             .execute(&self.pool)
             .await?;
@@ -194,6 +194,7 @@ impl Db {
         if let Some(user) = request {
             return Ok(user);
         } else {
+            tracing::error!("API Key {} not correct for the user {}.", key, username);
             return Err(DbError::DataNotFound);
         };
     }
@@ -224,7 +225,7 @@ impl From<ContributionRow> for Contribution {
     fn from(value: ContributionRow) -> Self {
         Self {
             date: value.date,
-            contribution: value.value,
+            value: value.value,
         }
     }
 }

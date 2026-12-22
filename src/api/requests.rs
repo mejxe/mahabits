@@ -9,7 +9,7 @@ pub struct UsernamePath {
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UserCreateDetailsQuery {
+pub struct UserCreateDetailsBody {
     pub username: Username,
     pub display_name: DisplayName,
 }
@@ -23,8 +23,6 @@ pub struct UserGoalPath {
 pub struct GoalSummaryPath {
     pub username: Username,
     pub goal: GoalNameId,
-    #[serde(default)]
-    pub verbose: bool,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UserGoalDatePath {
@@ -40,15 +38,21 @@ pub struct GoalCreatePath {
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GoalCreateQuery {
+pub struct GoalCreateBody {
     pub id_name: GoalNameId,
     pub display_name: GoalNameDisplay,
     pub unit: GoalUnit,
 }
 #[derive(Debug, Deserialize)]
-pub struct GoalContributionPostQuery {
+pub struct GoalContributionPostBody {
     pub contribution: u32,
     pub date: Date,
     #[serde(default)]
     pub overwrite: bool,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GoalContributionGetPath {
+    pub username: Username,
+    pub goal: GoalNameId,
+    pub date: Date,
 }

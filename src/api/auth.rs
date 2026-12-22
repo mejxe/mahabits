@@ -13,8 +13,9 @@ pub struct AuthUser {
     pub user: User,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone, sqlx::Type)]
+#[derive(Debug, Deserialize, Serialize, Clone, sqlx::Type, derive_more::Display)]
 #[sqlx(transparent)]
+#[display("{}", hex::encode(_0))]
 pub struct EncryptedApiKey([u8; 32]);
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -34,7 +35,11 @@ impl FromRequestParts<AppState> for AuthUser {
             .ok_or(AppError::IncorrectAuthentication)?;
 
         let encrypted_key = encrypt_key(&api_key);
-        let user = state.db.verify_api_key(&p.username, &encrypted_key).await?;
+        let user = state
+            .db
+            .verify_api_key(&p.username, &encrypted_key)
+            .await
+            .map_err(|_| AppError::IncorrectAuthentication)?;
 
         // api key verified
         Ok(AuthUser { user: user.into() })

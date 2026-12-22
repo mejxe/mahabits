@@ -12,11 +12,11 @@ pub struct User {
     pub display_name: DisplayName,
 }
 
-#[derive(Display, Debug)]
-#[display("{}: {}", date, contribution)]
+#[derive(Display, Debug, Serialize)]
+#[display("{}: {}", date, value)]
 pub struct Contribution {
     pub date: Date,
-    pub contribution: u32,
+    pub value: u32,
 }
 
 #[derive(Serialize)]

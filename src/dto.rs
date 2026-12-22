@@ -25,10 +25,17 @@ pub struct DisplayName(String);
 #[serde(try_from = "String")]
 pub struct ApiKey(String);
 
-#[derive(Debug, Deserialize, Serialize, Display, sqlx::Type, Clone, Copy)]
+#[derive(Debug, Deserialize, Display, sqlx::Type, Clone, Copy)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct Date(chrono::NaiveDate);
+
+// Serialize in the same format that is accepted on input (YYYYMMDD).
+impl Serialize for Date {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0.format("%Y%m%d"))
+    }
+}
 
 impl Date {
     pub fn now() -> Date {
