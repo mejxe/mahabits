@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -11,10 +13,10 @@ use serde_json::json;
 use super::{
     AuthUser,
     requests::{
-        GoalContributionGetPath, GoalContributionPostBody, GoalCreateBody, GoalCreatePath,
-        GoalSummaryPath, UserCreateDetailsBody, UserGoalPath,
+        GoalContributionGetPath, GoalContributionPostBody, GoalContributionsPath, GoalCreateBody,
+        GoalCreatePath, GoalSummaryPath, UserCreateDetailsBody, UserGoalPath,
     },
-    responses::UserCreateResponse,
+    responses::{GoalContributionsResponse, UserCreateResponse},
     structs::*,
 };
 use crate::{
@@ -102,6 +104,30 @@ pub async fn req_get_goal_summary_verbose(
     s: State<AppState>,
 ) -> Result<ApiResponse<serde_json::Value>, AppError> {
     get_goal_summary(p, s, true).await
+}
+pub async fn req_get_goal_contributions(
+    p: Path<GoalContributionsPath>,
+    s: State<AppState>,
+) -> Result<ApiResponse<GoalContributionsResponse>, AppError> {
+    let Path(path) = p;
+    let State(state) = s;
+
+    let user: User = map_user(path.username, &state.db)
+        .await?
+        .ok_or(AppError::UserNotFound)?;
+
+    let goal: Goal = map_goal(&user, path.goal, &state.db)
+        .await?
+        .ok_or(AppError::GoalNotFound)?;
+
+    let contribs = map_contribs_for_goal(&goal, &state.db).await?;
+
+    let response = GoalContributionsResponse {
+        id_name: goal.name_id,
+        contributions: contribs,
+    };
+
+    Ok(ApiResponse(StatusCode::OK, response))
 }
 
 async fn get_goal_summary(
@@ -249,6 +275,19 @@ async fn map_contrib(
         return Ok(Some(Contribution::from(contrib_row)));
     }
     Ok(None)
+}
+async fn map_contribs_for_goal(
+    goal: &Goal,
+    db: &Db,
+) -> anyhow::Result<HashMap<Date, Contribution>> {
+    let contribs = db.get_all_contribs(&goal.id).await?;
+    Ok(contribs
+        .into_iter()
+        .map(|contrib| {
+            let contrib = Contribution::from(contrib);
+            (contrib.date.clone(), contrib)
+        })
+        .collect())
 }
 async fn add_contribution(
     goal: &Goal,

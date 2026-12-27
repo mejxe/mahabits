@@ -25,7 +25,9 @@ pub struct DisplayName(String);
 #[serde(try_from = "String")]
 pub struct ApiKey(String);
 
-#[derive(Debug, Deserialize, Display, sqlx::Type, Clone, Copy)]
+#[derive(
+    Debug, Deserialize, Display, sqlx::Type, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct Date(chrono::NaiveDate);

@@ -25,6 +25,11 @@ pub struct GoalSummaryPath {
     pub goal: GoalNameId,
 }
 #[derive(Debug, Serialize, Deserialize)]
+pub struct GoalContributionsPath {
+    pub username: Username,
+    pub goal: GoalNameId,
+}
+#[derive(Debug, Serialize, Deserialize)]
 pub struct UserGoalDatePath {
     pub name: Username,
     pub id: GoalNameId,
