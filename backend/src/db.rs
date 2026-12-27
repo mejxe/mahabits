@@ -25,6 +25,7 @@ pub struct UserRow {
     pub(crate) username: Username,
     pub(crate) display_name: DisplayName,
     pub(crate) api_key: EncryptedApiKey,
+    pub(crate) created_at: Date,
 }
 #[derive(Debug, sqlx::FromRow)]
 pub struct GoalRow {
@@ -58,7 +59,7 @@ impl Db {
     }
     pub async fn find_user(&self, username: &Username) -> anyhow::Result<Option<UserRow>> {
         Ok(sqlx::query_as::<_, UserRow>(
-            "SELECT id, username, display_name, api_key FROM users WHERE username = ?",
+            "SELECT id, username, display_name, api_key, created_at FROM users WHERE username = ?",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -75,6 +76,16 @@ impl Db {
             )
                 .bind(username).bind(goal)
             .fetch_optional(&self.pool)
+            .await?
+            )
+    }
+    pub(crate) async fn get_goals(&self, username: &Username) -> anyhow::Result<Vec<GoalRow>> {
+        Ok(
+            sqlx::query_as::<_, GoalRow>(
+                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
+            )
+                .bind(username)
+            .fetch_all(&self.pool)
             .await?
             )
     }
@@ -143,27 +154,18 @@ impl Db {
         Ok(None)
     }
 
-    pub(crate) async fn get_goals(&self, user: &UserRow) -> anyhow::Result<Vec<GoalRow>> {
-        Ok(
-            sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
-            )
-            .bind(&user.username)
-            .fetch_all(&self.pool)
-            .await?
-        )
-    }
-
     pub(crate) async fn create_user(
         &self,
         username: &Username,
         display_name: &DisplayName,
         api_key: &EncryptedApiKey,
+        date: &Date,
     ) -> Result<(), DbError> {
-        let request = sqlx::query("INSERT INTO users(username, display_name, api_key) VALUES (?, ?, ?) ON CONFLICT (username) DO NOTHING")
+        let request = sqlx::query("INSERT INTO users(username, display_name, api_key, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING")
             .bind(&username)
             .bind(&display_name)
             .bind(&api_key)
+            .bind(&date)
             .execute(&self.pool)
             .await?;
         if request.rows_affected() == 0 {
@@ -191,7 +193,7 @@ impl Db {
         }
         Ok(())
     }
-    pub(crate) async fn get_goal_contribution_sum(&self, goal_id: &Id) -> Result<u32, DbError> {
+    pub(crate) async fn get_goal_contribution_sum(&self, goal_id: &Id) -> Result<u64, DbError> {
         let request = sqlx::query_scalar("SELECT SUM(value) FROM goals g INNER JOIN contributions c on g.id = c.goal_id WHERE g.id = ?").bind(&goal_id).fetch_one(&self.pool).await?;
         Ok(request)
     }
@@ -200,7 +202,7 @@ impl Db {
         username: &Username,
         key: &EncryptedApiKey,
     ) -> Result<UserRow, DbError> {
-        let request = sqlx::query_as::<_, UserRow>("SELECT id, username, display_name, api_key FROM users u where u.username = ? AND u.api_key = ?")
+        let request = sqlx::query_as::<_, UserRow>("SELECT id, username, display_name, api_key, created_at FROM users u where u.username = ? AND u.api_key = ?")
             .bind(&username)
             .bind(&key)
             .fetch_optional(&self.pool).await?;
@@ -218,8 +220,8 @@ impl From<GoalRow> for Goal {
     fn from(value: GoalRow) -> Self {
         Self {
             id: value.id,
-            name_id: value.id_name,
-            name_display: value.display_name,
+            id_name: value.id_name,
+            display_name: value.display_name,
             unit: value.unit,
             created_at: value.created_at,
         }
@@ -231,6 +233,7 @@ impl From<UserRow> for User {
             id: value.id,
             username: value.username,
             display_name: value.display_name,
+            created_at: value.created_at,
         }
     }
 }
@@ -272,9 +275,14 @@ mod tests {
 
     async fn add_user(db: &Db, name: &str, key: u8) -> UserRow {
         let display_name = DisplayName::try_new(format!("{name} display")).unwrap();
-        db.create_user(&username(name), &display_name, &api_key(key))
-            .await
-            .unwrap();
+        db.create_user(
+            &username(name),
+            &display_name,
+            &api_key(key),
+            &date("20260101"),
+        )
+        .await
+        .unwrap();
         db.find_user(&username(name)).await.unwrap().unwrap()
     }
     async fn try_add_goal(db: &Db, user: &UserRow, name: &str) -> Result<(), DbError> {
@@ -306,6 +314,7 @@ mod tests {
         assert_eq!(user.username.to_string(), "alice");
         assert_eq!(user.display_name.to_string(), "alice display");
         assert_eq!(user.api_key.to_string(), api_key(1).to_string());
+        assert_eq!(user.created_at.to_string(), date("20260101").to_string());
     }
 
     #[sqlx::test]
@@ -320,7 +329,12 @@ mod tests {
         let user = add_user(&db, "alice", 1).await;
 
         let result = db
-            .create_user(&user.username, &user.display_name, &api_key(2))
+            .create_user(
+                &user.username,
+                &user.display_name,
+                &api_key(2),
+                &date("20260101"),
+            )
             .await;
         assert!(matches!(result, Err(DbError::UserUniqueConstraintViolated)));
     }
@@ -346,8 +360,8 @@ mod tests {
         let user = add_user(&db, "alice", 1).await;
         let goal = add_goal(&db, &user, "reading").await;
 
-        assert_eq!(goal.name_id.to_string(), "reading");
-        assert_eq!(goal.name_display.to_string(), "reading display");
+        assert_eq!(goal.id_name.to_string(), "reading");
+        assert_eq!(goal.display_name.to_string(), "reading display");
         assert_eq!(goal.unit.to_string(), "pages");
         assert_eq!(goal.created_at.to_string(), date("20260101").to_string());
     }
@@ -377,7 +391,7 @@ mod tests {
         add_goal(&db, &bob, "chess").await;
 
         let mut names: Vec<String> = db
-            .get_goals(&alice)
+            .get_goals(&alice.username)
             .await
             .unwrap()
             .iter()

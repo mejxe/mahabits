@@ -2,7 +2,8 @@ CREATE TABLE users (
        id INTEGER PRIMARY KEY NOT NULL,
        username TEXT NOT NULL UNIQUE,
        display_name TEXT NOT NULL,
-       api_key BLOB NOT NULL UNIQUE
+       api_key BLOB NOT NULL UNIQUE,
+       created_at TEXT NOT NULL
 );
 
 CREATE TABLE goals (

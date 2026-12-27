@@ -10,6 +10,7 @@ pub struct User {
     pub id: Id,
     pub username: Username,
     pub display_name: DisplayName,
+    pub created_at: Date,
 }
 
 #[derive(Display, Debug, Serialize)]
@@ -19,16 +20,13 @@ pub struct Contribution {
     pub value: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct Goal {
     #[serde(skip)]
     pub id: Id,
-    #[serde(rename = "nameId")]
-    pub name_id: GoalNameId,
-    #[serde(rename = "nameDisplay")]
-    pub name_display: GoalNameDisplay,
-    #[serde(rename = "createdAt")]
+    pub id_name: GoalNameId,
+    pub display_name: GoalNameDisplay,
     pub created_at: Date,
-    #[serde(rename = "unit")]
     pub unit: GoalUnit,
 }

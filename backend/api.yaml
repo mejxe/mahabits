@@ -21,6 +21,7 @@ security:
 paths:
   /users:
     post:
+      operationId: createUser
       summary: Create a new user, returns the API key.
       security: []
       requestBody:
@@ -47,10 +48,36 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /users/{username}:
+    get:
+      operationId: getUser
+      summary: Returns information about user and his goals.
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      security: []
+      responses:
+        '200':
+          description: User data was retrieved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response]
+                properties:
+                  response:
+                    $ref: '#/components/schemas/UserDataResponse'
+        '400':
+          $ref: '#/components/responses/BadPath'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /goals/{username}:
     parameters:
       - $ref: '#/components/parameters/Username'
     post:
+      operationId: createGoal
       summary: Create a goal for the user.
       requestBody:
         required: true
@@ -83,6 +110,7 @@ paths:
       - $ref: '#/components/parameters/Username'
       - $ref: '#/components/parameters/Goal'
     get:
+      operationId: getGoal
       summary: Get the user's goal summary.
       security: []
       responses:
@@ -103,6 +131,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
     post:
+      operationId: addContribution
       summary: Post a contribution to a date.
       requestBody:
         required: true
@@ -147,6 +176,7 @@ paths:
       - $ref: '#/components/parameters/Username'
       - $ref: '#/components/parameters/Goal'
     get:
+      operationId: getGoalVerbose
       summary: Get more detailed statistics about the user's goal.
       description: |
         Verbose variant of `GET /users/{username}/{goal}`, returning more
@@ -177,6 +207,7 @@ paths:
       - $ref: '#/components/parameters/Goal'
       - $ref: '#/components/parameters/Date'
     get:
+      operationId: getContribution
       summary: Get the user's contribution to a goal on a specified date.
       security: []
       responses:
@@ -285,6 +316,23 @@ components:
       minLength: 22
       maxLength: 22
 
+    Goal:
+      type: object
+      required: [idName, displayName, unit]
+      properties:
+        idName:
+          $ref: '#/components/schemas/GoalId'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        unit:
+          type: string
+          minLength: 3
+          maxLength: 10
+        createdAt:
+          $ref: '#/components/schemas/Date'
+
     ErrorResponse:
       type: object
       required: [error, retryable]
@@ -317,6 +365,23 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    UserDataResponse:
+      type: object
+      required: [username, displayName, goals]
+      properties:
+        username:
+          $ref: '#/components/schemas/Username'
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 40
+        createdAt:
+          $ref: '#/components/schemas/Date'
+        goals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Goal'
 
     GoalCreateDetails:
       type: object

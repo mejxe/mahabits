@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 
-use crate::dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit};
+use crate::dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Username};
 
 use super::structs::{Contribution, Goal};
 
@@ -11,7 +11,7 @@ use super::structs::{Contribution, Goal};
 #[serde(rename_all = "camelCase")]
 pub struct UserCreateResponse {
     pub api_key: ApiKey,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Date,
 }
 
 #[derive(Debug, Serialize)]
@@ -20,7 +20,7 @@ pub struct GoalDetailsResponse {
     pub id_name: GoalNameId,
     pub display_name: GoalNameDisplay,
     pub created_at: Date,
-    pub contributions_sum: u32,
+    pub contributions_sum: u64,
     pub unit: GoalUnit,
 }
 #[derive(Debug, Serialize)]
@@ -30,11 +30,20 @@ pub struct GoalContributionsResponse {
     pub contributions: HashMap<Date, Contribution>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSummaryResponse {
+    pub username: Username,
+    pub display_name: DisplayName,
+    pub created_at: Date,
+    pub goals: Vec<Goal>,
+}
+
 impl GoalDetailsResponse {
-    pub fn from_goal_and_sum(goal: &Goal, contribution_sum: u32) -> GoalDetailsResponse {
+    pub fn from_goal_and_sum(goal: &Goal, contribution_sum: u64) -> GoalDetailsResponse {
         GoalDetailsResponse {
-            id_name: goal.name_id.clone(),
-            display_name: goal.name_display.clone(),
+            id_name: goal.id_name.clone(),
+            display_name: goal.display_name.clone(),
             created_at: goal.created_at,
             contributions_sum: contribution_sum,
             unit: goal.unit.clone(),

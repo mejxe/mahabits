@@ -19,6 +19,7 @@ pub struct UserGoalPath {
     pub username: Username,
     pub goal: GoalNameId,
 }
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GoalSummaryPath {
     pub username: Username,
@@ -36,11 +37,6 @@ pub struct UserGoalDatePath {
     pub date: Date,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalCreatePath {
-    pub username: Username,
-}
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoalCreateBody {

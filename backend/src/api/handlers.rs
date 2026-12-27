@@ -14,9 +14,9 @@ use super::{
     AuthUser,
     requests::{
         GoalContributionGetPath, GoalContributionPostBody, GoalContributionsPath, GoalCreateBody,
-        GoalCreatePath, GoalSummaryPath, UserCreateDetailsBody, UserGoalPath,
+        GoalSummaryPath, UserCreateDetailsBody, UserGoalPath, UsernamePath,
     },
-    responses::{GoalContributionsResponse, UserCreateResponse},
+    responses::{GoalContributionsResponse, UserCreateResponse, UserSummaryResponse},
     structs::*,
 };
 use crate::{
@@ -91,6 +91,28 @@ impl IntoResponse for AppError {
             .into_response()
     }
 }
+pub async fn req_get_user_summary(
+    p: Path<UsernamePath>,
+    s: State<AppState>,
+) -> Result<ApiResponse<UserSummaryResponse>, AppError> {
+    let Path(path) = p;
+    let State(state) = s;
+
+    let user: User = map_user(path.username, &state.db)
+        .await?
+        .ok_or(AppError::UserNotFound)?;
+
+    let goals = map_goals_for_user(&user, &state.db).await?;
+
+    let response = UserSummaryResponse {
+        goals,
+        username: user.username,
+        display_name: user.display_name,
+        created_at: user.created_at,
+    };
+
+    Ok(ApiResponse(StatusCode::OK, response))
+}
 
 pub async fn req_get_goal_summary(
     p: Path<GoalSummaryPath>,
@@ -123,7 +145,7 @@ pub async fn req_get_goal_contributions(
     let contribs = map_contribs_for_goal(&goal, &state.db).await?;
 
     let response = GoalContributionsResponse {
-        id_name: goal.name_id,
+        id_name: goal.id_name,
         contributions: contribs,
     };
 
@@ -217,25 +239,29 @@ pub async fn req_user_create_handler(
     let api_key = ApiKey::generate_key();
     let encrypted_api_key = EncryptedApiKey::encrypt(&api_key);
 
+    let date = Date::now();
     state
         .db
-        .create_user(&body.username, &body.display_name, &encrypted_api_key)
+        .create_user(
+            &body.username,
+            &body.display_name,
+            &encrypted_api_key,
+            &date,
+        )
         .await?;
     Ok(ApiResponse(
         StatusCode::OK,
         UserCreateResponse {
             api_key,
-            created_at: Utc::now(),
+            created_at: date,
         },
     ))
 }
 pub async fn req_goal_create_handler(
-    p: Path<GoalCreatePath>,
     s: State<AppState>,
     auth_user: AuthUser,
     b: Json<GoalCreateBody>,
 ) -> Result<ApiResponse<serde_json::Value>, AppError> {
-    let Path(path) = p;
     let State(state) = s;
     let Json(body) = b;
 
@@ -265,6 +291,14 @@ async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> anyhow::Result<O
         return Ok(Some(Goal::from(goal_row)));
     }
     Ok(None)
+}
+async fn map_goals_for_user(user: &User, db: &Db) -> anyhow::Result<Vec<Goal>> {
+    Ok(db
+        .get_goals(&user.username)
+        .await?
+        .into_iter()
+        .map(|goal_row| goal_row.into())
+        .collect())
 }
 async fn map_contrib(
     goal: &Goal,

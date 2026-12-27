@@ -3,7 +3,9 @@ use sqlx::SqlitePool;
 
 pub mod api;
 pub mod db;
+mod docs;
 pub mod dto;
+pub use docs::docs_rotuer;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
