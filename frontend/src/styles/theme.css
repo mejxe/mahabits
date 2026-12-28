@@ -1,0 +1,29 @@
+:root {
+  color-scheme: dark;
+
+  --bg: #282828;
+  --surface: #32302f;
+  --border: #45403d;
+  --text: #d4be98;
+  --text-strong: #ddc7a1;
+  --text-muted: #a89984;
+
+  --purple: #d3869b;
+  --orange: #e78a4e;
+  --blue: #7daea3;
+
+  --accent: var(--orange);
+  --link: var(--blue);
+
+  --font-sans: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+
+  --space-1: 0.5rem;
+  --space-2: 1rem;
+  --space-3: 1.5rem;
+  --space-4: 2.5rem;
+  --space-5: 4rem;
+
+  --radius: 0.75rem;
+  --content-width: 44rem;
+}

@@ -1,0 +1,35 @@
+.hero {
+  margin-bottom: var(--space-5);
+}
+
+.title {
+  margin-bottom: var(--space-2);
+  font-size: clamp(2rem, 6vw, 2.75rem);
+}
+
+.lead {
+  color: var(--text-muted);
+  font-size: 1.125rem;
+}
+
+.sections {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sections h2 {
+  margin-bottom: var(--space-1);
+  font-size: 1.25rem;
+}
+
+.about h2 {
+  color: var(--orange);
+}
+
+.api h2 {
+  color: var(--blue);
+}
+
+.author h2 {
+  color: var(--purple);
+}
