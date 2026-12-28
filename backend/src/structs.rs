@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use derive_more::Display;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username};
 
@@ -29,4 +29,17 @@ pub struct Goal {
     pub display_name: GoalNameDisplay,
     pub created_at: Date,
     pub unit: GoalUnit,
+}
+
+#[derive(Serialize, Debug)]
+pub enum GoalBehaviour {
+    Set(Vec<GoalNameId>),
+    Increment(Vec<GoalNameId>),
+    Daily(GoalBehaviourHardcore),
+    Weekly(GoalBehaviourHardcore),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct GoalBehaviourHardcore {
+    hardcore: bool,
 }

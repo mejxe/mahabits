@@ -1,9 +1,8 @@
 use sqlx::SqlitePool;
 
-use crate::{
-    api::EncryptedApiKey,
-    dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username},
-    structs::{Contribution, Goal, User},
+use crate::api::{
+    EncryptedApiKey,
+    structs::{Contribution, Goal, GoalBehaviour, User},
 };
 #[derive(thiserror::Error, Debug)]
 pub enum DbError {
@@ -43,6 +42,13 @@ pub struct ContributionRow {
     pub(crate) value: u32,
     pub(crate) goal_id: Id,
 }
+#[derive(Debug, sqlx::FromRow)]
+pub struct GoalBehaviourRow {
+    pub(crate) goal_id: Id,
+    pub(crate) kind: String,
+    pub(crate) config: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: SqlitePool,
@@ -155,6 +161,20 @@ impl Db {
 
         Ok(())
     }
+    pub(crate) async fn get_goal_behaviours(
+        &self,
+        goal_id: &Id,
+    ) -> anyhow::Result<Vec<GoalBehaviour>> {
+        Ok(sqlx::query_as::<_, GoalBehaviourRow>(
+            "SELECT goal_id, kind, config FROM goal_behaviours gb WHERE goal_id = ?",
+        )
+        .bind(goal_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .filter_map(|bh_row| Some(GoalBehaviour::try_from(bh_row).ok()?))
+        .collect())
+    }
 
     pub(crate) async fn create_user(
         &self,
@@ -244,6 +264,18 @@ impl From<ContributionRow> for Contribution {
             date: value.date,
             value: value.value,
         }
+    }
+}
+impl TryFrom<GoalBehaviourRow> for GoalBehaviour {
+    type Error = anyhow::Error;
+    fn try_from(value: GoalBehaviourRow) -> Result<Self, Self::Error> {
+        Ok(match value.kind.as_str() {
+            "set" => GoalBehaviour::Set(serde_json::from_str(&value.config)?),
+            "increment" => GoalBehaviour::Increment(serde_json::from_str(&value.config)?),
+            "daily" => GoalBehaviour::Daily(serde_json::from_str(&value.config)?),
+            "weekly" => GoalBehaviour::Weekly(serde_json::from_str(&value.config)?),
+            _other => anyhow::bail!("Goal behaviour mismatch"),
+        })
     }
 }
 
