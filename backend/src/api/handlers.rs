@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use axum::{
     Json,
@@ -6,7 +6,6 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
 
@@ -17,13 +16,13 @@ use super::{
         GoalSummaryPath, UserCreateDetailsBody, UserGoalPath, UsernamePath,
     },
     responses::{GoalContributionsResponse, UserCreateResponse, UserSummaryResponse},
-    structs::*,
 };
 use crate::{
     AppState,
     api::{EncryptedApiKey, responses::GoalDetailsResponse},
-    db::{Db, DbError, GoalRow},
+    db::{Db, DbError},
     dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
+    structs::{Contribution, Goal, User},
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -40,8 +39,8 @@ pub enum AppError {
     GoalNotFound,
     #[error("Contribution not found")]
     ContributionNotFound,
-    #[error("Contribution already exists: {{{0} {1}}}")]
-    ContributionAlreadyExists(Contribution, GoalUnit),
+    #[error("Contribution already exists: {{{0}}}")]
+    ContributionAlreadyExists(Contribution),
     #[error("Authentication failed, please check your api key.")]
     IncorrectAuthentication,
     #[error("Internal error")]
@@ -54,6 +53,7 @@ impl From<DbError> for AppError {
             DbError::SQLGenericError(e) => AppError::Internal(e.into()),
             DbError::UserUniqueConstraintViolated => AppError::UserAlreadyExists,
             DbError::GoalUniqueConstraintViolated => AppError::GoalAlreadyExists,
+            DbError::ContributionAlreadyExists(contr) => AppError::ContributionAlreadyExists(contr),
             DbError::DataNotFound => AppError::NotFound,
         }
     }
@@ -75,7 +75,7 @@ impl IntoResponse for AppError {
             AppError::UserNotFound => StatusCode::NOT_FOUND,
             AppError::GoalNotFound => StatusCode::NOT_FOUND,
             AppError::ContributionNotFound => StatusCode::NOT_FOUND,
-            AppError::ContributionAlreadyExists(_, _) => StatusCode::CONFLICT,
+            AppError::ContributionAlreadyExists(_) => StatusCode::CONFLICT,
             AppError::UserAlreadyExists => StatusCode::CONFLICT,
             AppError::GoalAlreadyExists => StatusCode::CONFLICT,
             AppError::IncorrectAuthentication => StatusCode::UNAUTHORIZED,
@@ -98,7 +98,9 @@ pub async fn req_get_user_summary(
     let Path(path) = p;
     let State(state) = s;
 
-    let user: User = map_user(path.username, &state.db)
+    let user: User = state
+        .db
+        .find_user(&path.username)
         .await?
         .ok_or(AppError::UserNotFound)?;
 
@@ -134,13 +136,9 @@ pub async fn req_get_goal_contributions(
     let Path(path) = p;
     let State(state) = s;
 
-    let user: User = map_user(path.username, &state.db)
-        .await?
-        .ok_or(AppError::UserNotFound)?;
+    let user: User = map_user(path.username, &state.db).await?;
 
-    let goal: Goal = map_goal(&user, path.goal, &state.db)
-        .await?
-        .ok_or(AppError::GoalNotFound)?;
+    let goal: Goal = map_goal(&user, path.goal, &state.db).await?;
 
     let contribs = map_contribs_for_goal(&goal, &state.db).await?;
 
@@ -160,13 +158,9 @@ async fn get_goal_summary(
     let Path(path) = p;
     let State(state) = s;
 
-    let user: User = map_user(path.username, &state.db)
-        .await?
-        .ok_or(AppError::UserNotFound)?;
+    let user: User = map_user(path.username, &state.db).await?;
 
-    let goal: Goal = map_goal(&user, path.goal, &state.db)
-        .await?
-        .ok_or(AppError::GoalNotFound)?;
+    let goal: Goal = map_goal(&user, path.goal, &state.db).await?;
     let contribution_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
 
     let response = match verbose {
@@ -187,17 +181,11 @@ pub async fn req_get_goal_contribution_handler(
     let Path(path) = p;
     let State(state) = s;
 
-    let user: User = map_user(path.username, &state.db)
-        .await?
-        .ok_or(AppError::UserNotFound)?;
+    let user: User = map_user(path.username, &state.db).await?;
 
-    let goal: Goal = map_goal(&user, path.goal, &state.db)
-        .await?
-        .ok_or(AppError::GoalNotFound)?;
+    let goal: Goal = map_goal(&user, path.goal, &state.db).await?;
 
-    let contribution: Contribution = map_contrib(&goal, path.date, &state.db)
-        .await?
-        .ok_or(AppError::ContributionNotFound)?;
+    let contribution: Contribution = map_contrib(&goal, path.date, &state.db).await?;
 
     Ok(ApiResponse(StatusCode::OK, contribution))
 }
@@ -213,21 +201,14 @@ pub async fn req_post_goal_contribution_handler(
     let State(state) = s;
     let Json(body) = b;
 
-    let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db)
-        .await?
-        .ok_or(AppError::GoalNotFound)?;
+    let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db).await?;
 
-    match add_contribution(&goal, &body, &state.db).await? {
-        Some(contribution) => {
-            return Err(AppError::ContributionAlreadyExists(contribution, goal.unit));
-        }
-        None => {
-            return Ok(ApiResponse(
-                StatusCode::OK,
-                format!("Your contribution was added"),
-            ));
-        }
-    }
+    add_contribution(&goal, &body, &state.db).await?;
+
+    Ok(ApiResponse(
+        StatusCode::OK,
+        format!("Your contribution was added"),
+    ))
 }
 pub async fn req_user_create_handler(
     s: State<AppState>,
@@ -279,41 +260,32 @@ pub async fn req_goal_create_handler(
     Ok(ApiResponse(StatusCode::OK, json!({"createdAt": date})))
 }
 
-async fn map_user(username: Username, db: &Db) -> anyhow::Result<Option<User>> {
-    if let Some(user_row) = db.find_user(&username).await? {
-        return Ok(Some(User::from(user_row)));
-    }
-    Ok(None)
+async fn map_user(username: Username, db: &Db) -> Result<User, AppError> {
+    db.find_user(&username).await?.ok_or(AppError::UserNotFound)
 }
 
-async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> anyhow::Result<Option<Goal>> {
-    if let Some(goal_row) = db.find_goal(&user.username, &goal_id).await? {
-        return Ok(Some(Goal::from(goal_row)));
-    }
-    Ok(None)
+async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> Result<Goal, AppError> {
+    db.find_goal(&user.username, &goal_id)
+        .await?
+        .ok_or(AppError::GoalNotFound)
 }
-async fn map_goals_for_user(user: &User, db: &Db) -> anyhow::Result<Vec<Goal>> {
+async fn map_goals_for_user(user: &User, db: &Db) -> Result<Vec<Goal>, AppError> {
     Ok(db
         .get_goals(&user.username)
         .await?
         .into_iter()
-        .map(|goal_row| goal_row.into())
+        .map(Goal::from)
         .collect())
 }
-async fn map_contrib(
-    goal: &Goal,
-    contrib_date: Date,
-    db: &Db,
-) -> anyhow::Result<Option<Contribution>> {
-    if let Some(contrib_row) = db.find_contrib(&goal.id, &contrib_date).await? {
-        return Ok(Some(Contribution::from(contrib_row)));
-    }
-    Ok(None)
+async fn map_contrib(goal: &Goal, contrib_date: Date, db: &Db) -> Result<Contribution, AppError> {
+    db.find_contrib(&goal.id, &contrib_date)
+        .await?
+        .ok_or(AppError::ContributionNotFound)
 }
 async fn map_contribs_for_goal(
     goal: &Goal,
     db: &Db,
-) -> anyhow::Result<HashMap<Date, Contribution>> {
+) -> Result<BTreeMap<Date, Contribution>, AppError> {
     let contribs = db.get_all_contribs(&goal.id).await?;
     Ok(contribs
         .into_iter()
@@ -327,16 +299,12 @@ async fn add_contribution(
     goal: &Goal,
     contribution_body: &GoalContributionPostBody,
     db: &Db,
-) -> anyhow::Result<Option<Contribution>> {
+) -> Result<(), AppError> {
     let contribution = Contribution {
         value: contribution_body.contribution,
         date: contribution_body.date,
     };
-    if let Some(existing_contrib) = db
-        .insert_contribution(&goal, &contribution, contribution_body.overwrite)
-        .await?
-    {
-        return Ok(Some(Contribution::from(existing_contrib)));
-    }
-    Ok(None)
+    db.insert_contribution(&goal, &contribution, contribution_body.overwrite)
+        .await
+        .map_err(AppError::from)
 }

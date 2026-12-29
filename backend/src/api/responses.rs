@@ -1,11 +1,10 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 
 use crate::dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Username};
 
-use super::structs::{Contribution, Goal};
+use crate::structs::{Contribution, Goal};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +26,7 @@ pub struct GoalDetailsResponse {
 #[serde(rename_all = "camelCase")]
 pub struct GoalContributionsResponse {
     pub id_name: GoalNameId,
-    pub contributions: HashMap<Date, Contribution>,
+    pub contributions: BTreeMap<Date, Contribution>,
 }
 
 #[derive(Debug, Serialize)]

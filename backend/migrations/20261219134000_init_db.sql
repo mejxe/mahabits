@@ -19,7 +19,7 @@ CREATE TABLE goals (
 CREATE TABLE contributions (
        id INTEGER PRIMARY KEY NOT NULL,
        date TEXT NOT NULL,
-       value INTEGER NOT NULL CHECK (value > 0),
+       value INTEGER NOT NULL CHECK (value >= 0),
        goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
        UNIQUE(date, goal_id)
 );

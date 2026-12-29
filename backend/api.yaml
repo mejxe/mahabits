@@ -201,6 +201,32 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /users/{username}/{goal}/all:
+    parameters:
+      - $ref: '#/components/parameters/Username'
+      - $ref: '#/components/parameters/Goal'
+    get:
+      operationId: getGoalContributions
+      summary: Get all of the user's contributions to a goal.
+      security: []
+      responses:
+        '200':
+          description: Returns all contributions, keyed by date.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response]
+                properties:
+                  response:
+                    $ref: '#/components/schemas/GoalContributionsResponse'
+        '400':
+          $ref: '#/components/responses/BadPath'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /users/{username}/{goal}/{date}:
     parameters:
       - $ref: '#/components/parameters/Username'
@@ -450,6 +476,27 @@ components:
           description: User's contribution.
         date:
           $ref: '#/components/schemas/Date'
+
+    GoalContributionsResponse:
+      type: object
+      required: [idName, contributions]
+      properties:
+        idName:
+          $ref: '#/components/schemas/GoalId'
+        contributions:
+          type: object
+          description: |
+            Map of contributions, where each key is the contribution's date in
+            the `YYYYMMDD` format. Key order is not guaranteed. Empty if the
+            goal has no contributions.
+          propertyNames:
+            $ref: '#/components/schemas/Date'
+          additionalProperties:
+            $ref: '#/components/schemas/GoalContribution'
+          example:
+            '20261222':
+              date: '20261222'
+              value: 5
 
   securitySchemes:
     ApiKeyAuth:
