@@ -170,14 +170,16 @@ async fn get_goal_summary(
     let user: User = map_user(path.username, &state.db).await?;
 
     let goal: Goal = map_goal(&user, path.goal, &state.db).await?;
-    let contribution_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
+    let contributions_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
+    let streak = calculate_streak(&goal, &Date::now(), &state.db).await?;
 
     let response = match verbose {
         true => json!({"todo": true}),
-        false => json!(GoalDetailsResponse::from_goal_and_sum(
-            &goal,
-            contribution_sum
-        )),
+        false => json!(GoalDetailsResponse {
+            goal,
+            streak,
+            contributions_sum
+        }),
     };
 
     Ok(ApiResponse(StatusCode::OK, response))
@@ -390,7 +392,7 @@ async fn calculate_streak(goal: &Goal, today: &Date, db: &Db) -> Result<Option<S
         move_current_date(&mut current_date, frequency);
     }
 
-    for contribution in contributions {
+    for contribution in contributions.iter().filter(|contr| contr.value > 0) {
         let contrib_date = frequency.period.start_of(&contribution.date);
         if current_date > contrib_date {
             break;

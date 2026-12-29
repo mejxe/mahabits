@@ -133,6 +133,9 @@ paths:
     post:
       operationId: addContribution
       summary: Post a contribution to a date.
+      description: |
+        If the goal has a frequency, the date must be in the current period
+        (UTC): today, this week (Monday to Sunday) or this month.
       requestBody:
         required: true
         content:
@@ -167,7 +170,20 @@ paths:
                 error: 'Contribution already exists: {2026-12-22: 5 pages}'
                 retryable: false
         '422':
-          $ref: '#/components/responses/ValidationError'
+          description: |
+            Either the date is outside the current period of the goal's frequency
+            (`ErrorResponse`), or the request body is invalid (plain text, returned
+            by the framework).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Your goal can only be contributed to for today's date.
+                retryable: false
+            text/plain:
+              schema:
+                type: string
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -238,7 +254,7 @@ paths:
       security: []
       responses:
         '200':
-          description: Returns the contribution.
+          description: Returns the contribution and the goal's current streak.
           content:
             application/json:
               schema:
@@ -246,7 +262,7 @@ paths:
                 required: [response]
                 properties:
                   response:
-                    $ref: '#/components/schemas/GoalContribution'
+                    $ref: '#/components/schemas/GoalContributionDetails'
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -342,9 +358,39 @@ components:
       minLength: 22
       maxLength: 22
 
+    GoalFrequency:
+      type: object
+      required: [period, hardcore]
+      description: How often the goal has to be contributed to.
+      properties:
+        period:
+          $ref: '#/components/schemas/PeriodUnit'
+        hardcore:
+          type: boolean
+
+    PeriodUnit:
+      type: string
+      enum: [days, weeks, months]
+      description: |
+        Period of a goal, as returned in responses. `days`, `weeks` and `months`
+        correspond to `Daily`, `Weekly` and `Monthly` in `GoalCreateDetails`.
+
+    Streak:
+      type: object
+      required: [length, periods]
+      properties:
+        length:
+          type: integer
+          minimum: 0
+          description: |
+            Number of consecutive periods with a contribution, up to now (UTC).
+            A missing contribution in the current period does not break the streak.
+        periods:
+          $ref: '#/components/schemas/PeriodUnit'
+
     Goal:
       type: object
-      required: [idName, displayName, unit]
+      required: [idName, displayName, unit, createdAt, frequency, readOnly]
       properties:
         idName:
           $ref: '#/components/schemas/GoalId'
@@ -358,6 +404,13 @@ components:
           maxLength: 10
         createdAt:
           $ref: '#/components/schemas/Date'
+        frequency:
+          description: '`null` if the goal has no frequency.'
+          oneOf:
+            - $ref: '#/components/schemas/GoalFrequency'
+            - type: 'null'
+        readOnly:
+          type: boolean
 
     ErrorResponse:
       type: object
@@ -424,6 +477,14 @@ components:
           minLength: 3
           maxLength: 10
           description: What are you counting? Specify in plural form, like minutes, commits.
+        frequency:
+          type: [string, 'null']
+          enum: [Daily, Weekly, Monthly, null]
+          description: How often the goal has to be contributed to. Omit for no frequency.
+        hardcore:
+          type: boolean
+          default: false
+          description: Can only be `true` if `frequency` is set.
 
     GoalCreateResponse:
       type: object
@@ -433,21 +494,20 @@ components:
           $ref: '#/components/schemas/Date'
 
     GoalDetails:
-      type: object
-      required: [idName, displayName, createdAt, contributionsSum, unit]
-      properties:
-        idName:
-          $ref: '#/components/schemas/GoalId'
-        displayName:
-          type: string
-          description: The name of the goal.
-        createdAt:
-          $ref: '#/components/schemas/Date'
-        contributionsSum:
-          type: integer
-          minimum: 0
-        unit:
-          type: string
+      allOf:
+        - $ref: '#/components/schemas/Goal'
+        - type: object
+          required: [contributionsSum, streak]
+          properties:
+            contributionsSum:
+              type: integer
+              minimum: 0
+              description: Sum of all contributions to the goal.
+            streak:
+              description: Current streak of the goal, `null` if the goal has no frequency.
+              oneOf:
+                - $ref: '#/components/schemas/Streak'
+                - type: 'null'
 
     GoalContributionPost:
       type: object
@@ -480,6 +540,25 @@ components:
           description: User's contribution.
         date:
           $ref: '#/components/schemas/Date'
+
+    GoalContributionDetails:
+      type: object
+      required: [value, date, streak]
+      properties:
+        value:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+          description: User's contribution.
+        date:
+          $ref: '#/components/schemas/Date'
+        streak:
+          description: |
+            Current streak of the goal, not the streak on the requested date.
+            `null` if the goal has no frequency.
+          oneOf:
+            - $ref: '#/components/schemas/Streak'
+            - type: 'null'
 
     GoalContributionsResponse:
       type: object
