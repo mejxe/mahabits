@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Username};
+use crate::dto::{
+    ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct UsernamePath {
@@ -43,6 +45,9 @@ pub struct GoalCreateBody {
     pub id_name: GoalNameId,
     pub display_name: GoalNameDisplay,
     pub unit: GoalUnit,
+    pub frequency: Option<GoalPeriod>,
+    #[serde(default)]
+    pub hardcore: bool,
 }
 #[derive(Debug, Deserialize)]
 pub struct GoalContributionPostBody {
@@ -50,6 +55,8 @@ pub struct GoalContributionPostBody {
     pub date: Date,
     #[serde(default)]
     pub overwrite: bool,
+    #[serde(default)]
+    pub special: bool,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GoalContributionGetPath {

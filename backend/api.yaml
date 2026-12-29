@@ -464,6 +464,10 @@ components:
           type: boolean
           default: false
           description: Overwrite an existing contribution for that date.
+        special:
+          type: boolean
+          default: false
+          description: Trigger special behaviours of the goal.
 
     GoalContribution:
       type: object

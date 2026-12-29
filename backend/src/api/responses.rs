@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Username};
 
-use crate::structs::{Contribution, Goal};
+use crate::structs::{Contribution, Goal, Streak};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +36,13 @@ pub struct UserSummaryResponse {
     pub display_name: DisplayName,
     pub created_at: Date,
     pub goals: Vec<Goal>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContributionResponse {
+    #[serde(flatten)]
+    pub contribution: Contribution,
+    pub streak: Option<Streak>,
 }
 
 impl GoalDetailsResponse {

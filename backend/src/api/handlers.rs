@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 use axum::{
     Json,
@@ -6,6 +6,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use chrono::{Days, TimeDelta, Utc};
 use serde::Serialize;
 use serde_json::json;
 
@@ -15,14 +16,16 @@ use super::{
         GoalContributionGetPath, GoalContributionPostBody, GoalContributionsPath, GoalCreateBody,
         GoalSummaryPath, UserCreateDetailsBody, UserGoalPath, UsernamePath,
     },
-    responses::{GoalContributionsResponse, UserCreateResponse, UserSummaryResponse},
+    responses::{
+        ContributionResponse, GoalContributionsResponse, UserCreateResponse, UserSummaryResponse,
+    },
 };
 use crate::{
     AppState,
     api::{EncryptedApiKey, responses::GoalDetailsResponse},
     db::{Db, DbError},
-    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
-    structs::{Contribution, Goal, User},
+    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username},
+    structs::{Contribution, Goal, GoalAction, GoalFrequency, Streak, User},
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -43,6 +46,10 @@ pub enum AppError {
     ContributionAlreadyExists(Contribution),
     #[error("Authentication failed, please check your api key.")]
     IncorrectAuthentication,
+    #[error("Your goal can only be contributed to for today's date.")]
+    FrequencyPeriodFail,
+    #[error("Goal is read only.")]
+    GoalReadOnly,
     #[error("Internal error")]
     Internal(#[from] anyhow::Error),
 }
@@ -77,6 +84,8 @@ impl IntoResponse for AppError {
             AppError::ContributionNotFound => StatusCode::NOT_FOUND,
             AppError::ContributionAlreadyExists(_) => StatusCode::CONFLICT,
             AppError::UserAlreadyExists => StatusCode::CONFLICT,
+            AppError::FrequencyPeriodFail => StatusCode::UNPROCESSABLE_ENTITY,
+            AppError::GoalReadOnly => StatusCode::FORBIDDEN,
             AppError::GoalAlreadyExists => StatusCode::CONFLICT,
             AppError::IncorrectAuthentication => StatusCode::UNAUTHORIZED,
             AppError::Internal(e) => {
@@ -174,10 +183,10 @@ async fn get_goal_summary(
     Ok(ApiResponse(StatusCode::OK, response))
 }
 #[axum::debug_handler]
-pub async fn req_get_goal_contribution_handler(
+pub async fn req_get_goal_contribution(
     p: Path<GoalContributionGetPath>,
     s: State<AppState>,
-) -> Result<ApiResponse<Contribution>, AppError> {
+) -> Result<ApiResponse<ContributionResponse>, AppError> {
     let Path(path) = p;
     let State(state) = s;
 
@@ -187,7 +196,19 @@ pub async fn req_get_goal_contribution_handler(
 
     let contribution: Contribution = map_contrib(&goal, path.date, &state.db).await?;
 
-    Ok(ApiResponse(StatusCode::OK, contribution))
+    let streak = if goal.frequency.is_some() {
+        calculate_streak(&goal, &Date::now(), &state.db).await?
+    } else {
+        None
+    };
+
+    Ok(ApiResponse(
+        StatusCode::OK,
+        ContributionResponse {
+            contribution,
+            streak,
+        },
+    ))
 }
 
 #[axum::debug_handler]
@@ -203,6 +224,8 @@ pub async fn req_post_goal_contribution_handler(
 
     let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db).await?;
 
+    check_goal_rules(&goal, &body.date, &Date::now())?;
+
     add_contribution(&goal, &body, &state.db).await?;
 
     Ok(ApiResponse(
@@ -210,6 +233,7 @@ pub async fn req_post_goal_contribution_handler(
         format!("Your contribution was added"),
     ))
 }
+
 pub async fn req_user_create_handler(
     s: State<AppState>,
     b: Json<UserCreateDetailsBody>,
@@ -255,6 +279,8 @@ pub async fn req_goal_create_handler(
             &body.unit,
             &auth_user.user.id,
             &date,
+            body.frequency,
+            body.hardcore,
         )
         .await?;
     Ok(ApiResponse(StatusCode::OK, json!({"createdAt": date})))
@@ -304,7 +330,82 @@ async fn add_contribution(
         value: contribution_body.contribution,
         date: contribution_body.date,
     };
-    db.insert_contribution(&goal, &contribution, contribution_body.overwrite)
+    db.insert_contribution(&goal.id, &contribution, contribution_body.overwrite)
         .await
         .map_err(AppError::from)
 }
+async fn handle_goal_action(
+    behaviours: Vec<GoalAction>,
+    _goal: &Goal,
+    contribution: &Contribution,
+    db: &Db,
+) -> Result<(), AppError> {
+    for behaviour in behaviours {
+        match behaviour {
+            GoalAction::Increment(goals) => {
+                for goal_id in goals {
+                    db.increment_contribution(&goal_id, contribution).await?;
+                }
+            }
+            GoalAction::Set(goals) => {
+                for goal_id in goals {
+                    db.insert_contribution(&goal_id, contribution, false)
+                        .await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn check_goal_rules(goal: &Goal, contrib_date: &Date, today: &Date) -> Result<(), AppError> {
+    if let Some(frequency) = &goal.frequency {
+        if frequency.period.start_of(&contrib_date) != frequency.period.start_of(&today) {
+            return Err(AppError::FrequencyPeriodFail);
+        }
+    }
+    Ok(())
+}
+async fn calculate_streak(goal: &Goal, today: &Date, db: &Db) -> Result<Option<Streak>, AppError> {
+    fn move_current_date(current_date: &mut Date, frequency: GoalFrequency) {
+        *current_date = frequency
+            .period
+            .start_of(&(*current_date - TimeDelta::days(1)));
+    }
+
+    let Some(frequency) = goal.frequency else {
+        return Ok(None);
+    };
+    let mut contributions = db.get_all_contribs(&goal.id).await?;
+
+    contributions.sort_by_key(|contrib| Reverse(contrib.date));
+
+    let mut current_date = frequency.period.start_of(&today);
+    let mut streak = 0;
+
+    let done_now = contributions
+        .iter()
+        .any(|c| frequency.period.start_of(&c.date) == current_date);
+
+    if !done_now {
+        move_current_date(&mut current_date, frequency);
+    }
+
+    for contribution in contributions {
+        let contrib_date = frequency.period.start_of(&contribution.date);
+        if current_date > contrib_date {
+            break;
+        } else if current_date < contrib_date {
+            continue;
+        } else if current_date == contrib_date {
+            streak += 1;
+            move_current_date(&mut current_date, frequency);
+        }
+    }
+    Ok(Some(Streak {
+        periods: frequency.period,
+        length: streak,
+    }))
+}
+
+#[cfg(test)]
+mod tests;

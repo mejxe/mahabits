@@ -1,8 +1,9 @@
 use sqlx::SqlitePool;
 
-use crate::api::{
-    EncryptedApiKey,
-    structs::{Contribution, Goal, GoalBehaviour, User},
+use crate::{
+    api::EncryptedApiKey,
+    dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Id, Username},
+    structs::{Contribution, Goal, GoalAction, GoalFrequency, User},
 };
 #[derive(thiserror::Error, Debug)]
 pub enum DbError {
@@ -34,6 +35,9 @@ pub struct GoalRow {
     pub(crate) unit: GoalUnit,
     pub(crate) created_at: Date,
     pub(crate) user_id: Id,
+    pub(crate) period: Option<GoalPeriod>,
+    pub(crate) hardcore: bool,
+    pub(crate) read_only: bool,
 }
 #[derive(Debug, sqlx::FromRow)]
 pub struct ContributionRow {
@@ -43,7 +47,7 @@ pub struct ContributionRow {
     pub(crate) goal_id: Id,
 }
 #[derive(Debug, sqlx::FromRow)]
-pub struct GoalBehaviourRow {
+pub struct GoalActionRow {
     pub(crate) goal_id: Id,
     pub(crate) kind: String,
     pub(crate) config: String,
@@ -58,6 +62,10 @@ impl Db {
     pub async fn try_create() -> anyhow::Result<Db> {
         let pool = SqlitePool::connect("sqlite://data.db?mode=rwc").await?;
         Ok(Self { pool })
+    }
+    #[cfg(test)]
+    pub(crate) fn from_pool(pool: SqlitePool) -> Db {
+        Self { pool }
     }
     pub async fn migrate(&self) -> anyhow::Result<()> {
         sqlx::migrate!().run(&self.pool).await?;
@@ -79,7 +87,7 @@ impl Db {
     ) -> anyhow::Result<Option<Goal>> {
         Ok(
             sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
+                "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at, g.frequency AS period, g.hardcore, g.read_only FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
             )
                 .bind(username).bind(goal)
             .fetch_optional(&self.pool)
@@ -89,7 +97,7 @@ impl Db {
     pub(crate) async fn get_goals(&self, username: &Username) -> anyhow::Result<Vec<Goal>> {
         Ok(
             sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
+                "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at, g.frequency AS period, g.hardcore, g.read_only FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
             )
                 .bind(username)
             .fetch_all(&self.pool)
@@ -123,12 +131,9 @@ impl Db {
             )
     }
 
-    /*
-     * Returns None if contribution didn't exist & previous ContributionRow
-     */
     pub(crate) async fn insert_contribution(
         &self,
-        goal: &Goal,
+        goal_id: &Id,
         contribution: &Contribution,
         overwrite: bool,
     ) -> Result<(), DbError> {
@@ -147,13 +152,13 @@ impl Db {
         let request = sqlx::query(sql)
             .bind(&contribution.date)
             .bind(&contribution.value)
-            .bind(&goal.id)
+            .bind(&goal_id)
             .execute(&self.pool)
             .await?;
 
         if request.rows_affected() == 0 {
             return Err(DbError::ContributionAlreadyExists(
-                self.find_contrib(&goal.id, &contribution.date)
+                self.find_contrib(&goal_id, &contribution.date)
                     .await?
                     .expect("Has to exist"),
             ));
@@ -161,18 +166,38 @@ impl Db {
 
         Ok(())
     }
+    pub(crate) async fn increment_contribution(
+        &self,
+        goal_id: &Id,
+        contribution: &Contribution,
+    ) -> Result<Contribution, DbError> {
+        let sql: &str = "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?)
+     ON CONFLICT (date, goal_id) DO UPDATE SET value = value + excluded.value RETURNING value";
+
+        let request = sqlx::query_scalar(sql)
+            .bind(&contribution.date)
+            .bind(&contribution.value)
+            .bind(&goal_id)
+            .fetch_one(&self.pool)
+            .await?;
+
+        Ok(Contribution {
+            date: contribution.date,
+            value: request,
+        })
+    }
     pub(crate) async fn get_goal_behaviours(
         &self,
         goal_id: &Id,
-    ) -> anyhow::Result<Vec<GoalBehaviour>> {
-        Ok(sqlx::query_as::<_, GoalBehaviourRow>(
+    ) -> anyhow::Result<Vec<GoalAction>> {
+        Ok(sqlx::query_as::<_, GoalActionRow>(
             "SELECT goal_id, kind, config FROM goal_behaviours gb WHERE goal_id = ?",
         )
         .bind(goal_id)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .filter_map(|bh_row| Some(GoalBehaviour::try_from(bh_row).ok()?))
+        .filter_map(|bh_row| Some(GoalAction::try_from(bh_row).ok()?))
         .collect())
     }
 
@@ -202,11 +227,13 @@ impl Db {
         unit: &GoalUnit,
         user_id: &Id,
         date: &Date,
+        period: Option<GoalPeriod>,
+        hardcore: bool,
     ) -> Result<(), DbError> {
         let request =
-            sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id_name, user_id) DO NOTHING")
+            sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at, read_only, frequency, hardcore) VALUES (?, ?, ?, ?, ?, ?, ? ,?) ON CONFLICT (id_name, user_id) DO NOTHING")
                 .bind(&name_id)
-                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date)
+                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date).bind(false).bind(&period).bind(&hardcore)
                 .execute(&self.pool)
                 .await?;
 
@@ -244,6 +271,11 @@ impl From<GoalRow> for Goal {
             display_name: value.display_name,
             unit: value.unit,
             created_at: value.created_at,
+            frequency: value.period.map(|period| GoalFrequency {
+                period,
+                hardcore: value.hardcore,
+            }),
+            read_only: value.read_only,
         }
     }
 }
@@ -266,14 +298,12 @@ impl From<ContributionRow> for Contribution {
         }
     }
 }
-impl TryFrom<GoalBehaviourRow> for GoalBehaviour {
+impl TryFrom<GoalActionRow> for GoalAction {
     type Error = anyhow::Error;
-    fn try_from(value: GoalBehaviourRow) -> Result<Self, Self::Error> {
+    fn try_from(value: GoalActionRow) -> Result<Self, Self::Error> {
         Ok(match value.kind.as_str() {
-            "set" => GoalBehaviour::Set(serde_json::from_str(&value.config)?),
-            "increment" => GoalBehaviour::Increment(serde_json::from_str(&value.config)?),
-            "daily" => GoalBehaviour::Daily(serde_json::from_str(&value.config)?),
-            "weekly" => GoalBehaviour::Weekly(serde_json::from_str(&value.config)?),
+            "set" => GoalAction::Set(serde_json::from_str(&value.config)?),
+            "increment" => GoalAction::Increment(serde_json::from_str(&value.config)?),
             _other => anyhow::bail!("Goal behaviour mismatch"),
         })
     }
