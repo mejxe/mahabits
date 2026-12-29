@@ -1,0 +1,71 @@
+.chart {
+  --plot-height: 12rem;
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.axis {
+  display: grid;
+  height: var(--plot-height);
+}
+
+.tick {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  transform: translateY(calc(50% - var(--at) * var(--plot-height)));
+}
+
+.plot {
+  position: relative;
+}
+
+.gridline {
+  position: absolute;
+  inset: calc((1 - var(--at)) * var(--plot-height)) 0 auto;
+  border-top: 1px solid var(--border);
+}
+
+.days {
+  position: relative;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-rows: var(--plot-height) auto;
+  justify-items: center;
+}
+
+.bar {
+  align-self: end;
+  width: min(1.5rem, 100% - 4px);
+  height: calc(var(--at) * 100%);
+  border-radius: 4px 4px 0 0;
+  background: var(--orange);
+}
+
+.day:hover .bar {
+  background: var(--text-strong);
+}
+
+.label {
+  display: grid;
+  justify-items: center;
+  padding-top: var(--space-1);
+}
+
+.day:hover .label {
+  color: var(--text-strong);
+}

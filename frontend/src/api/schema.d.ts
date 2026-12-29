@@ -70,7 +70,11 @@ export interface paths {
         /** Get the user's goal summary. */
         get: operations["getGoal"];
         put?: never;
-        /** Post a contribution to a date. */
+        /**
+         * Post a contribution to a date.
+         * @description If the goal has a frequency, the date must be in the current period
+         *     (UTC): today, this week (Monday to Sunday) or this month.
+         */
         post: operations["addContribution"];
         delete?: never;
         options?: never;
@@ -95,6 +99,26 @@ export interface paths {
          *     format is not finalized yet.
          */
         get: operations["getGoalVerbose"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}/{goal}/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        /** Get all of the user's contributions to a goal. */
+        get: operations["getGoalContributions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -138,11 +162,33 @@ export interface components {
          */
         Date: string;
         ApiKey: string;
+        /** @description How often the goal has to be contributed to. */
+        GoalFrequency: {
+            period: components["schemas"]["PeriodUnit"];
+            hardcore: boolean;
+        };
+        /**
+         * @description Period of a goal, as returned in responses. `days`, `weeks` and `months`
+         *     correspond to `Daily`, `Weekly` and `Monthly` in `GoalCreateDetails`.
+         * @enum {string}
+         */
+        PeriodUnit: "days" | "weeks" | "months";
+        Streak: {
+            /**
+             * @description Number of consecutive periods with a contribution, up to now (UTC).
+             *     A missing contribution in the current period does not break the streak.
+             */
+            length: number;
+            periods: components["schemas"]["PeriodUnit"];
+        };
         Goal: {
             idName: components["schemas"]["GoalId"];
             displayName: string;
             unit: string;
-            createdAt?: components["schemas"]["Date"];
+            createdAt: components["schemas"]["Date"];
+            /** @description `null` if the goal has no frequency. */
+            frequency: components["schemas"]["GoalFrequency"] | null;
+            readOnly: boolean;
         };
         ErrorResponse: {
             /** @description Human-readable error message. */
@@ -170,17 +216,25 @@ export interface components {
             displayName: string;
             /** @description What are you counting? Specify in plural form, like minutes, commits. */
             unit: string;
+            /**
+             * @description How often the goal has to be contributed to. Omit for no frequency.
+             * @enum {string|null}
+             */
+            frequency?: "Daily" | "Weekly" | "Monthly" | null;
+            /**
+             * @description Can only be `true` if `frequency` is set.
+             * @default false
+             */
+            hardcore: boolean;
         };
         GoalCreateResponse: {
             createdAt: components["schemas"]["Date"];
         };
-        GoalDetails: {
-            idName: components["schemas"]["GoalId"];
-            /** @description The name of the goal. */
-            displayName: string;
-            createdAt: components["schemas"]["Date"];
+        GoalDetails: components["schemas"]["Goal"] & {
+            /** @description Sum of all contributions to the goal. */
             contributionsSum: number;
-            unit: string;
+            /** @description Current streak of the goal, `null` if the goal has no frequency. */
+            streak: components["schemas"]["Streak"] | null;
         };
         GoalContributionPost: {
             /** @description User's contribution. */
@@ -191,11 +245,43 @@ export interface components {
              * @default false
              */
             overwrite: boolean;
+            /**
+             * @description Trigger special behaviours of the goal.
+             * @default false
+             */
+            special: boolean;
         };
         GoalContribution: {
             /** @description User's contribution. */
             value: number;
             date: components["schemas"]["Date"];
+        };
+        GoalContributionDetails: {
+            /** @description User's contribution. */
+            value: number;
+            date: components["schemas"]["Date"];
+            /**
+             * @description Current streak of the goal, not the streak on the requested date.
+             *     `null` if the goal has no frequency.
+             */
+            streak: components["schemas"]["Streak"] | null;
+        };
+        GoalContributionsResponse: {
+            idName: components["schemas"]["GoalId"];
+            /**
+             * @description Map of contributions, where each key is the contribution's date in
+             *     the `YYYYMMDD` format. Key order is not guaranteed. Empty if the
+             *     goal has no contributions.
+             * @example {
+             *       "20261222": {
+             *         "date": "20261222",
+             *         "value": 5
+             *       }
+             *     }
+             */
+            contributions: {
+                [key: string]: components["schemas"]["GoalContribution"];
+            };
         };
     };
     responses: {
@@ -433,7 +519,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            422: components["responses"]["ValidationError"];
+            /**
+             * @description Either the date is outside the current period of the goal's frequency
+             *     (`ErrorResponse`), or the request body is invalid (plain text, returned
+             *     by the framework).
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Your goal can only be contributed to for today's date.",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                };
+            };
             500: components["responses"]["InternalError"];
         };
     };
@@ -465,6 +570,34 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getGoalContributions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Returns all contributions, keyed by date. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        response: components["schemas"]["GoalContributionsResponse"];
+                    };
+                };
+            };
+            400: components["responses"]["BadPath"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getContribution: {
         parameters: {
             query?: never;
@@ -478,14 +611,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Returns the contribution. */
+            /** @description Returns the contribution and the goal's current streak. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        response: components["schemas"]["GoalContribution"];
+                        response: components["schemas"]["GoalContributionDetails"];
                     };
                 };
             };

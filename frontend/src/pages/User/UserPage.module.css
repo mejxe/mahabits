@@ -31,24 +31,15 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+
+.goal:hover {
+  border-color: var(--accent);
 }
 
 .unit {
   color: var(--blue);
-}
-
-.retry {
-  margin-top: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.retry:hover {
-  background: var(--surface);
 }

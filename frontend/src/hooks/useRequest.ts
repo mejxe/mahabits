@@ -1,29 +1,29 @@
 import { useEffect, useState } from 'react'
-import type { ApiError } from '../../api/client'
-import { getUser, type User } from '../../api/users'
+import type { ApiError } from '../api/client'
 
-type UserState =
+type RequestState<T> =
   | { status: 'loading' }
   | { status: 'error'; error: ApiError }
-  | { status: 'success'; user: User }
+  | { status: 'success'; data: T }
 
-export function useUser(username: string) {
-  const [state, setState] = useState<UserState>({ status: 'loading' })
+/** `load` must keep its identity between renders (useCallback). */
+export function useRequest<T>(load: (signal: AbortSignal) => Promise<T>) {
+  const [state, setState] = useState<RequestState<T>>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    const update = (next: UserState) => {
+    const update = (next: RequestState<T>) => {
       if (!controller.signal.aborted) setState(next)
     }
 
-    getUser(username, controller.signal).then(
-      (user) => update({ status: 'success', user }),
+    load(controller.signal).then(
+      (data) => update({ status: 'success', data }),
       (error: ApiError) => update({ status: 'error', error }),
     )
 
     return () => controller.abort()
-  }, [username, attempt])
+  }, [load, attempt])
 
   function retry() {
     setState({ status: 'loading' })

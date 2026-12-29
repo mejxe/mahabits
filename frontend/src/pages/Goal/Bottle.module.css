@@ -1,0 +1,49 @@
+.bottle {
+  position: relative;
+  width: 6rem;
+  aspect-ratio: 96 / 131;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.bottle[aria-disabled='true'] {
+  cursor: default;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+}
+
+/* The canvas covers the 92 x 127 inside of the 96 x 131 frame. */
+.sand {
+  position: absolute;
+  top: 0;
+  left: calc(2 / 96 * 100%);
+  width: calc(92 / 96 * 100%);
+  color: var(--orange);
+}
+
+.glass {
+  fill: var(--surface);
+  stroke: var(--text-muted);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.rim {
+  stroke: var(--text-muted);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.filled {
+  width: 1.125rem;
+  fill: var(--orange);
+  stroke: var(--orange);
+  stroke-width: 6;
+  stroke-linejoin: round;
+}

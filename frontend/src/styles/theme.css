@@ -15,8 +15,7 @@
   --accent: var(--orange);
   --link: var(--blue);
 
-  --font-sans: system-ui, sans-serif;
-  --font-mono: ui-monospace, monospace;
+  --font: 'JetBrains Mono', ui-monospace, monospace;
 
   --space-1: 0.5rem;
   --space-2: 1rem;
