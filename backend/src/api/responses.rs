@@ -1,43 +1,99 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 
-use crate::dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit};
+use crate::dto::{
+    ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username,
+};
 
-use super::structs::{Contribution, Goal};
+use crate::structs::{Contribution, Goal, GoalActionType, Streak};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserCreateResponse {
     pub api_key: ApiKey,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Date,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalDetailsResponse {
-    pub id_name: GoalNameId,
-    pub display_name: GoalNameDisplay,
-    pub created_at: Date,
-    pub contributions_sum: u32,
-    pub unit: GoalUnit,
+#[serde(untagged)]
+pub enum GoalDetailsResponse {
+    Brief(GoalDetailsBriefResponse),
+    Verbose(GoalDetailsVerboseResponse),
 }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDetailsBriefResponse {
+    #[serde(flatten)]
+    pub goal: Goal,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDetailsVerboseResponse {
+    #[serde(flatten)]
+    pub goal: Goal,
+    pub streak: Option<Streak>,
+    pub contributions_sum: u64,
+    pub actions: Vec<GoalActionResponse>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalActionResponse {
+    pub goal: GoalNameId,
+    pub kind: GoalActionType,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoalContributionsResponse {
     pub id_name: GoalNameId,
-    pub contributions: HashMap<Date, Contribution>,
+    pub contributions: BTreeMap<Date, Contribution>,
 }
 
-impl GoalDetailsResponse {
-    pub fn from_goal_and_sum(goal: &Goal, contribution_sum: u32) -> GoalDetailsResponse {
-        GoalDetailsResponse {
-            id_name: goal.name_id.clone(),
-            display_name: goal.name_display.clone(),
-            created_at: goal.created_at,
-            contributions_sum: contribution_sum,
-            unit: goal.unit.clone(),
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSummaryResponse {
+    pub username: Username,
+    pub display_name: DisplayName,
+    pub created_at: Date,
+    pub goals: Vec<Goal>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContributionResponse {
+    #[serde(flatten)]
+    pub contribution: Contribution,
+    pub streak: Option<Streak>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Warning {
+    pub code: &'static str,
+    pub goal: Option<GoalNameId>,
+    pub message: String,
+}
+impl Warning {
+    pub fn actions_not_run() -> Self {
+        Self {
+            code: "ACTIONS_NOT_RUN",
+            goal: None,
+            message: "Goal's actions could not be run".to_string(),
         }
     }
+    pub fn failed_action(goal: Option<GoalNameId>, message: String) -> Self {
+        Self {
+            code: "ACTION_ERROR",
+            goal,
+            message,
+        }
+    }
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostContributionResponse {
+    #[serde(flatten)]
+    pub contribution: Contribution,
+    pub warnings: Vec<Warning>,
 }

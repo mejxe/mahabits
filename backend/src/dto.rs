@@ -1,11 +1,13 @@
+use std::ops::Sub;
+
 use anyhow::bail;
 use axum::body::Bytes;
-use chrono::Utc;
+use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
 // Newtypes
-#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type, Copy, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 pub struct Id(i64);
@@ -38,6 +40,20 @@ impl Serialize for Date {
         serializer.collect_str(&self.0.format("%Y%m%d"))
     }
 }
+impl PartialEq<NaiveDate> for Date {
+    fn eq(&self, other: &NaiveDate) -> bool {
+        self.0.eq(&other)
+    }
+    fn ne(&self, other: &NaiveDate) -> bool {
+        self.0.ne(&other)
+    }
+}
+impl Sub<TimeDelta> for Date {
+    type Output = Date;
+    fn sub(self, rhs: TimeDelta) -> Self::Output {
+        Date(self.0.sub(rhs))
+    }
+}
 
 impl Date {
     pub fn now() -> Date {
@@ -59,6 +75,29 @@ pub struct GoalNameDisplay(String);
 #[serde(try_from = "String")]
 #[sqlx(transparent)]
 pub struct GoalUnit(String);
+
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type, Copy)]
+#[sqlx(rename_all = "lowercase")]
+pub enum GoalPeriod {
+    #[serde(rename(serialize = "days"))]
+    Daily,
+    #[serde(rename(serialize = "weeks"))]
+    Weekly,
+    #[serde(rename(serialize = "months"))]
+    Monthly,
+}
+impl GoalPeriod {
+    pub fn start_of(&self, date: &Date) -> Date {
+        Date(match self {
+            Self::Daily => date.get_date(),
+            Self::Weekly => {
+                date.get_date()
+                    - TimeDelta::days(date.get_date().weekday().num_days_from_monday().into())
+            }
+            Self::Monthly => date.get_date() - TimeDelta::days(date.get_date().day0().into()),
+        })
+    }
+}
 
 // Constructors
 
@@ -133,6 +172,9 @@ impl Date {
         };
         let date = chrono::NaiveDate::parse_from_str(&value, "%Y%m%d")?;
         Ok(Date(date))
+    }
+    pub fn get_date(&self) -> NaiveDate {
+        self.0
     }
 }
 

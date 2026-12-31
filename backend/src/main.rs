@@ -4,7 +4,8 @@ use axum::{
 };
 use mahabits::{
     AppState,
-    api::routes::{goal_create_router, goal_use_router},
+    api::routes::{goal_create_router, user_router},
+    docs_rotuer,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -17,8 +18,9 @@ async fn main() {
     state.db.migrate().await.unwrap();
 
     let app = Router::new()
-        .nest("/users", goal_use_router())
+        .nest("/users", user_router())
         .nest("/goals", goal_create_router())
+        .nest("/docs", docs_rotuer())
         .with_state(state);
 
     // run our app with hyper, listening globally on port 3000

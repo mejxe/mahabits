@@ -1,9 +1,10 @@
-use db::Db;
-use sqlx::SqlitePool;
-
 pub mod api;
-pub mod db;
+mod db;
+mod docs;
 pub mod dto;
+pub mod structs;
+pub use db::Db;
+pub use docs::docs_rotuer;
 
 #[derive(Debug, Clone)]
 pub struct AppState {

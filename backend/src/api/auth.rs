@@ -4,9 +4,9 @@ use rand::random;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{AppState, dto::ApiKey};
+use crate::{AppState, dto::ApiKey, structs::User};
 
-use super::{handlers::AppError, requests::UsernamePath, structs::User};
+use super::{handlers::AppError, requests::UsernamePath};
 
 #[derive(Debug)]
 pub struct AuthUser {
