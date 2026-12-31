@@ -1,6 +1,4 @@
-use derive_more::Display;
-use serde::Serialize;
-use sqlx::{SqliteConnection, SqlitePool, SqliteTransaction};
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     api::EncryptedApiKey,
@@ -9,6 +7,12 @@ use crate::{
         Contribution, Goal, GoalActionType, GoalFrequency, User, WriteContribution, WriteMode,
     },
 };
+#[cfg(debug_assertions)]
+const DEF_DB_FILE: &str = "dev.db";
+
+#[cfg(not(debug_assertions))]
+const DEF_DB_FILE: &str = "data.db";
+
 #[derive(thiserror::Error, Debug)]
 pub enum DbError {
     #[error("SQL generic error")]
@@ -77,12 +81,32 @@ pub struct Db {
 
 impl Db {
     pub async fn try_create() -> anyhow::Result<Db> {
-        let pool = SqlitePool::connect("sqlite://data.db?mode=rwc").await?;
+        let url = std::env::var("MAHABITS_DB").unwrap_or_else(|_| DEF_DB_FILE.to_string());
+        let pool = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", url)).await?;
         Ok(Self { pool })
     }
     #[cfg(test)]
     pub(crate) fn from_pool(pool: SqlitePool) -> Db {
         Self { pool }
+    }
+    #[cfg(debug_assertions)]
+    pub async fn seed(&self) -> anyhow::Result<()> {
+        let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_one(&self.pool)
+            .await?;
+        if users > 0 {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        for sql in [
+            include_str!("../seeds/01_mejxe.sql"),
+            include_str!("../seeds/02_test_users.sql"),
+            include_str!("../seeds/03_test_actions.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
     pub async fn migrate(&self) -> anyhow::Result<()> {
         sqlx::migrate!().run(&self.pool).await?;

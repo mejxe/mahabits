@@ -1,0 +1,117 @@
+.header {
+  position: relative;
+  height: 1.25rem;
+  margin-left: 2.75rem;
+}
+
+.month {
+  --plot-height: 2.75rem;
+
+  position: relative;
+  height: var(--plot-height);
+  margin-left: 2.75rem;
+  margin-top: 0.625rem;
+}
+
+.dayLabel,
+.monthLabel,
+.scale {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.dayLabel {
+  position: absolute;
+  left: calc(var(--x) * 100%);
+  transform: translateX(-50%);
+}
+
+.monthLabel {
+  position: absolute;
+  right: 100%;
+  bottom: 0;
+  width: 2.75rem;
+  line-height: 1;
+}
+
+.trend {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.baseline {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.line {
+  fill: none;
+  stroke: var(--orange);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.area {
+  fill: var(--orange);
+  opacity: 0.12;
+}
+
+.days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--x) * 100%);
+  width: calc(100% / 30);
+  transform: translateX(-50%);
+}
+
+/* The transform makes a stacking context, so the popup needs the whole day raised. */
+.day:hover {
+  z-index: 1;
+}
+
+.day:hover {
+  background: linear-gradient(var(--text-muted), var(--text-muted)) center / 1px 100% no-repeat;
+}
+
+.point,
+.today {
+  position: absolute;
+  bottom: calc(var(--at) * 100%);
+  left: 50%;
+  width: 0.625rem;
+  aspect-ratio: 1;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--orange);
+  transform: translate(-50%, 50%);
+}
+
+.point {
+  visibility: hidden;
+}
+
+.day:hover .point {
+  visibility: visible;
+}
+
+.day:hover .point,
+.day:hover .today {
+  width: 0.875rem;
+  background: var(--text-strong);
+}
+
+.scale {
+  margin-top: var(--space-1);
+  text-align: right;
+}

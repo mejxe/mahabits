@@ -1,34 +1,19 @@
-use std::{cmp::Reverse, collections::BTreeMap, fmt::Write};
+use std::{cmp::Reverse, collections::BTreeMap};
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use chrono::{Days, TimeDelta, Utc};
-use serde::Serialize;
-use serde_json::json;
+use chrono::TimeDelta;
 
 use super::{
     super::{
-        requests::{
-            GoalContributionGetPath, GoalContributionPostBody, GoalContributionsPath,
-            GoalCreateBody, GoalSummaryPath, UserCreateDetailsBody, UserGoalPath, UsernamePath,
-        },
-        responses::{
-            ContributionResponse, GoalContributionsResponse, PostContributionResponse,
-            UserCreateResponse, UserSummaryResponse, Warning,
-        },
+        requests::GoalContributionPostBody,
+        responses::Warning,
     },
-    AppError, AuthUser,
+    AppError,
 };
 use crate::{
-    api::responses::GoalActionResponse,
     db::Db,
-    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Id, Username},
+    dto::{Date, GoalNameId, Username},
     structs::{
-        Contribution, Goal, GoalActionType, GoalFrequency, Streak, User, WriteContribution,
+        Contribution, Goal, GoalFrequency, Streak, User, WriteContribution,
         WriteMode,
     },
 };

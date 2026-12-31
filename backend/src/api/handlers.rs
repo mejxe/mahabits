@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, collections::BTreeMap, fmt::Write};
+use std::fmt::Write;
 
 use axum::{
     Json,
@@ -6,7 +6,6 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use chrono::{Days, TimeDelta, Utc};
 use helpers::{
     add_contribution, calculate_streak, check_goal_rules, map_contrib, map_contribs_for_goal,
     map_goal, map_goals_for_user, map_user, run_goal_actions,
@@ -33,9 +32,9 @@ use crate::{
         EncryptedApiKey,
         responses::{GoalDetailsResponse, GoalDetailsVerboseResponse},
     },
-    db::{Db, DbError},
-    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username},
-    structs::{Contribution, Goal, GoalFrequency, Streak, User, WriteContribution, WriteMode},
+    db::DbError,
+    dto::{ApiKey, Date},
+    structs::{Contribution, Goal, User, WriteContribution},
 };
 
 #[derive(thiserror::Error, Debug)]

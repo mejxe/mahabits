@@ -1,8 +1,7 @@
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
-    dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username},
+    dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username},
     structs::GoalActionType,
 };
 

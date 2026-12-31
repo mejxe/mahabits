@@ -2,7 +2,7 @@ use sqlx::SqlitePool;
 
 use super::helpers::*;
 use super::*;
-use crate::{dto::DisplayName, structs::GoalActionType};
+use crate::{db::*, dto::*, structs::*};
 
 // Tuesday; its week starts on Monday, 20261228
 const TODAY: &str = "20261229";
