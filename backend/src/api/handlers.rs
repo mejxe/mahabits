@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BTreeMap, fmt::Write};
 
 use axum::{
     Json,
@@ -6,23 +6,36 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use chrono::{Days, TimeDelta, Utc};
+use helpers::{
+    add_contribution, calculate_streak, check_goal_rules, map_contrib, map_contribs_for_goal,
+    map_goal, map_goals_for_user, map_user, run_goal_actions,
+};
 use serde::Serialize;
 use serde_json::json;
 
 use super::{
     AuthUser,
     requests::{
-        GoalContributionGetPath, GoalContributionPostBody, GoalContributionsPath, GoalCreateBody,
-        GoalSummaryPath, UserCreateDetailsBody, UserGoalPath, UsernamePath,
+        GoalActionAddBody, GoalActionPath, GoalActionRemoveBody, GoalContributionGetPath,
+        GoalContributionPostBody, GoalContributionsPath, GoalCreateBody, GoalSummaryPath,
+        UserCreateDetailsBody, UserGoalPath, UsernamePath,
     },
-    responses::{GoalContributionsResponse, UserCreateResponse, UserSummaryResponse},
+    responses::{
+        ContributionResponse, GoalActionResponse, GoalContributionsResponse,
+        GoalDetailsBriefResponse, PostContributionResponse, UserCreateResponse,
+        UserSummaryResponse, Warning,
+    },
 };
 use crate::{
     AppState,
-    api::{EncryptedApiKey, responses::GoalDetailsResponse},
+    api::{
+        EncryptedApiKey,
+        responses::{GoalDetailsResponse, GoalDetailsVerboseResponse},
+    },
     db::{Db, DbError},
-    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalUnit, Username},
-    structs::{Contribution, Goal, User},
+    dto::{ApiKey, Date, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Username},
+    structs::{Contribution, Goal, GoalFrequency, Streak, User, WriteContribution, WriteMode},
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -35,14 +48,26 @@ pub enum AppError {
     UserAlreadyExists,
     #[error("Goal with that name already exists")]
     GoalAlreadyExists,
+    #[error("Action already exists")]
+    GoalActionAlreadyExists,
     #[error("Goal not found")]
     GoalNotFound,
+    #[error("Goal action not found")]
+    GoalActionNotFound,
+    #[error("Goal action can't target its own goal")]
+    GoalActionTargetsItself,
     #[error("Contribution not found")]
     ContributionNotFound,
     #[error("Contribution already exists: {{{0}}}")]
     ContributionAlreadyExists(Contribution),
     #[error("Authentication failed, please check your api key.")]
     IncorrectAuthentication,
+    #[error("Your goal can only be contributed to for today's date.")]
+    FrequencyPeriodFail,
+    #[error("Goal is read only.")]
+    GoalReadOnly,
+    #[error("Contribution write failed: {{{0}}}")]
+    ContributionWriteFailed(WriteContribution),
     #[error("Internal error")]
     Internal(#[from] anyhow::Error),
 }
@@ -53,7 +78,10 @@ impl From<DbError> for AppError {
             DbError::SQLGenericError(e) => AppError::Internal(e.into()),
             DbError::UserUniqueConstraintViolated => AppError::UserAlreadyExists,
             DbError::GoalUniqueConstraintViolated => AppError::GoalAlreadyExists,
+            DbError::GoalActionUniqueConstraintViolated => AppError::GoalActionAlreadyExists,
+            DbError::GoalActionNotFound => AppError::GoalActionNotFound,
             DbError::ContributionAlreadyExists(contr) => AppError::ContributionAlreadyExists(contr),
+            DbError::ContributionWriteFailed(contr) => AppError::ContributionWriteFailed(contr),
             DbError::DataNotFound => AppError::NotFound,
         }
     }
@@ -74,10 +102,16 @@ impl IntoResponse for AppError {
             AppError::NotFound => StatusCode::NOT_FOUND,
             AppError::UserNotFound => StatusCode::NOT_FOUND,
             AppError::GoalNotFound => StatusCode::NOT_FOUND,
+            AppError::GoalActionNotFound => StatusCode::NOT_FOUND,
+            AppError::GoalActionTargetsItself => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::ContributionNotFound => StatusCode::NOT_FOUND,
             AppError::ContributionAlreadyExists(_) => StatusCode::CONFLICT,
             AppError::UserAlreadyExists => StatusCode::CONFLICT,
+            AppError::FrequencyPeriodFail => StatusCode::UNPROCESSABLE_ENTITY,
+            AppError::GoalReadOnly => StatusCode::FORBIDDEN,
             AppError::GoalAlreadyExists => StatusCode::CONFLICT,
+            AppError::GoalActionAlreadyExists => StatusCode::CONFLICT,
+            AppError::ContributionWriteFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::IncorrectAuthentication => StatusCode::UNAUTHORIZED,
             AppError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
@@ -119,14 +153,14 @@ pub async fn req_get_user_summary(
 pub async fn req_get_goal_summary(
     p: Path<GoalSummaryPath>,
     s: State<AppState>,
-) -> Result<ApiResponse<serde_json::Value>, AppError> {
+) -> Result<ApiResponse<GoalDetailsResponse>, AppError> {
     get_goal_summary(p, s, false).await
 }
 
 pub async fn req_get_goal_summary_verbose(
     p: Path<GoalSummaryPath>,
     s: State<AppState>,
-) -> Result<ApiResponse<serde_json::Value>, AppError> {
+) -> Result<ApiResponse<GoalDetailsResponse>, AppError> {
     get_goal_summary(p, s, true).await
 }
 pub async fn req_get_goal_contributions(
@@ -154,21 +188,37 @@ async fn get_goal_summary(
     p: Path<GoalSummaryPath>,
     s: State<AppState>,
     verbose: bool,
-) -> Result<ApiResponse<serde_json::Value>, AppError> {
+) -> Result<ApiResponse<GoalDetailsResponse>, AppError> {
     let Path(path) = p;
     let State(state) = s;
 
     let user: User = map_user(path.username, &state.db).await?;
 
     let goal: Goal = map_goal(&user, path.goal, &state.db).await?;
-    let contribution_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
 
     let response = match verbose {
-        true => json!({"todo": true}),
-        false => json!(GoalDetailsResponse::from_goal_and_sum(
-            &goal,
-            contribution_sum
-        )),
+        false => GoalDetailsResponse::Brief(GoalDetailsBriefResponse { goal }),
+        true => {
+            let contributions_sum = state.db.get_goal_contribution_sum(&goal.id).await?;
+            let streak = calculate_streak(&goal, &Date::now(), &state.db).await?;
+            let actions = state
+                .db
+                .get_action_targets(&goal.id)
+                .await?
+                .into_iter()
+                .map(|(goal, action)| GoalActionResponse {
+                    goal: goal.id_name,
+                    kind: action,
+                })
+                .collect();
+
+            GoalDetailsResponse::Verbose(GoalDetailsVerboseResponse {
+                goal,
+                streak,
+                contributions_sum,
+                actions,
+            })
+        }
     };
 
     Ok(ApiResponse(StatusCode::OK, response))
@@ -177,7 +227,7 @@ async fn get_goal_summary(
 pub async fn req_get_goal_contribution_handler(
     p: Path<GoalContributionGetPath>,
     s: State<AppState>,
-) -> Result<ApiResponse<Contribution>, AppError> {
+) -> Result<ApiResponse<ContributionResponse>, AppError> {
     let Path(path) = p;
     let State(state) = s;
 
@@ -187,7 +237,19 @@ pub async fn req_get_goal_contribution_handler(
 
     let contribution: Contribution = map_contrib(&goal, path.date, &state.db).await?;
 
-    Ok(ApiResponse(StatusCode::OK, contribution))
+    let streak = if goal.frequency.is_some() {
+        calculate_streak(&goal, &Date::now(), &state.db).await?
+    } else {
+        None
+    };
+
+    Ok(ApiResponse(
+        StatusCode::OK,
+        ContributionResponse {
+            contribution,
+            streak,
+        },
+    ))
 }
 
 #[axum::debug_handler]
@@ -196,20 +258,36 @@ pub async fn req_post_goal_contribution_handler(
     s: State<AppState>,
     auth_user: AuthUser,
     b: Json<GoalContributionPostBody>,
-) -> Result<ApiResponse<String>, AppError> {
+) -> Result<ApiResponse<PostContributionResponse>, AppError> {
     let Path(path) = p;
     let State(state) = s;
     let Json(body) = b;
 
     let goal: Goal = map_goal(&auth_user.user, path.goal, &state.db).await?;
 
-    add_contribution(&goal, &body, &state.db).await?;
+    check_goal_rules(&goal, &body.date, &Date::now())?;
+
+    let contribution = add_contribution(&goal, &body, &state.db).await?;
+    let warnings = if body.special {
+        run_goal_actions(&goal, &contribution, &state.db)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::error!("actions of goal {} failed: {e:?}", goal.id);
+                vec![Warning::actions_not_run()]
+            })
+    } else {
+        vec![]
+    };
 
     Ok(ApiResponse(
         StatusCode::OK,
-        format!("Your contribution was added"),
+        PostContributionResponse {
+            contribution,
+            warnings,
+        },
     ))
 }
+
 pub async fn req_user_create_handler(
     s: State<AppState>,
     b: Json<UserCreateDetailsBody>,
@@ -255,56 +333,57 @@ pub async fn req_goal_create_handler(
             &body.unit,
             &auth_user.user.id,
             &date,
+            body.frequency,
+            body.hardcore,
         )
         .await?;
     Ok(ApiResponse(StatusCode::OK, json!({"createdAt": date})))
 }
+pub async fn req_goal_action_add_handler(
+    p: Path<GoalActionPath>,
+    s: State<AppState>,
+    auth_user: AuthUser,
+    b: Json<GoalActionAddBody>,
+) -> Result<ApiResponse<String>, AppError> {
+    let State(state) = s;
+    let Json(body) = b;
+    let Path(path) = p;
 
-async fn map_user(username: Username, db: &Db) -> Result<User, AppError> {
-    db.find_user(&username).await?.ok_or(AppError::UserNotFound)
+    if body.goals.contains(&path.goal) {
+        return Err(AppError::GoalActionTargetsItself);
+    }
+    let main_goal = map_goal(&auth_user.user, path.goal, &state.db).await?;
+    let mut side_ids = vec![];
+    for goal_id in body.goals {
+        side_ids.push(map_goal(&auth_user.user, goal_id, &state.db).await?.id);
+    }
+    state
+        .db
+        .create_goal_action(&main_goal.id, side_ids, body.action)
+        .await?;
+
+    Ok(ApiResponse(StatusCode::OK, "Success".to_string()))
+}
+pub async fn req_goal_action_remove_handler(
+    p: Path<GoalActionPath>,
+    s: State<AppState>,
+    auth_user: AuthUser,
+    b: Json<GoalActionRemoveBody>,
+) -> Result<ApiResponse<String>, AppError> {
+    let State(state) = s;
+    let Json(body) = b;
+    let Path(path) = p;
+
+    let main_goal = map_goal(&auth_user.user, path.goal, &state.db).await?;
+    let side_goal = map_goal(&auth_user.user, body.goal, &state.db).await?;
+    state
+        .db
+        .remove_goal_action(&main_goal.id, &side_goal.id)
+        .await?;
+
+    Ok(ApiResponse(StatusCode::OK, "Success".to_string()))
 }
 
-async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> Result<Goal, AppError> {
-    db.find_goal(&user.username, &goal_id)
-        .await?
-        .ok_or(AppError::GoalNotFound)
-}
-async fn map_goals_for_user(user: &User, db: &Db) -> Result<Vec<Goal>, AppError> {
-    Ok(db
-        .get_goals(&user.username)
-        .await?
-        .into_iter()
-        .map(Goal::from)
-        .collect())
-}
-async fn map_contrib(goal: &Goal, contrib_date: Date, db: &Db) -> Result<Contribution, AppError> {
-    db.find_contrib(&goal.id, &contrib_date)
-        .await?
-        .ok_or(AppError::ContributionNotFound)
-}
-async fn map_contribs_for_goal(
-    goal: &Goal,
-    db: &Db,
-) -> Result<BTreeMap<Date, Contribution>, AppError> {
-    let contribs = db.get_all_contribs(&goal.id).await?;
-    Ok(contribs
-        .into_iter()
-        .map(|contrib| {
-            let contrib = Contribution::from(contrib);
-            (contrib.date.clone(), contrib)
-        })
-        .collect())
-}
-async fn add_contribution(
-    goal: &Goal,
-    contribution_body: &GoalContributionPostBody,
-    db: &Db,
-) -> Result<(), AppError> {
-    let contribution = Contribution {
-        value: contribution_body.contribution,
-        date: contribution_body.date,
-    };
-    db.insert_contribution(&goal, &contribution, contribution_body.overwrite)
-        .await
-        .map_err(AppError::from)
-}
+mod helpers;
+#[cfg(test)]
+mod tests;

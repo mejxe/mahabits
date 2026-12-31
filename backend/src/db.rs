@@ -1,9 +1,13 @@
-use sqlx::SqlitePool;
+use derive_more::Display;
+use serde::Serialize;
+use sqlx::{SqliteConnection, SqlitePool, SqliteTransaction};
 
 use crate::{
     api::EncryptedApiKey,
-    dto::{ApiKey, Date, DisplayName, GoalNameDisplay, GoalNameId, GoalUnit, Id, Username},
-    structs::{Contribution, Goal, User},
+    dto::{Date, DisplayName, GoalNameDisplay, GoalNameId, GoalPeriod, GoalUnit, Id, Username},
+    structs::{
+        Contribution, Goal, GoalActionType, GoalFrequency, User, WriteContribution, WriteMode,
+    },
 };
 #[derive(thiserror::Error, Debug)]
 pub enum DbError {
@@ -13,10 +17,23 @@ pub enum DbError {
     UserUniqueConstraintViolated,
     #[error("Goal's unique constrain was violated")]
     GoalUniqueConstraintViolated,
+    #[error("Action's unique constrain was violated")]
+    GoalActionUniqueConstraintViolated,
+    #[error("Goal action was not found")]
+    GoalActionNotFound,
     #[error("Contribution already exists")]
     ContributionAlreadyExists(Contribution),
+    #[error("Contribution write failed")]
+    ContributionWriteFailed(WriteContribution),
     #[error("No matching data was found")]
     DataNotFound,
+}
+
+#[derive(thiserror::Error, Debug)]
+#[error("{source}")]
+pub struct WriteError {
+    pub goal: Id,
+    pub source: DbError,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -35,6 +52,9 @@ pub struct GoalRow {
     pub(crate) unit: GoalUnit,
     pub(crate) created_at: Date,
     pub(crate) user_id: Id,
+    pub(crate) period: Option<GoalPeriod>,
+    pub(crate) hardcore: bool,
+    pub(crate) read_only: bool,
 }
 #[derive(Debug, sqlx::FromRow)]
 pub struct ContributionRow {
@@ -43,6 +63,13 @@ pub struct ContributionRow {
     pub(crate) value: u32,
     pub(crate) goal_id: Id,
 }
+#[derive(Debug, sqlx::FromRow)]
+pub struct ActionTargetRow {
+    #[sqlx(flatten)]
+    pub(crate) goal: GoalRow,
+    pub(crate) kind: GoalActionType,
+}
+
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: SqlitePool,
@@ -53,9 +80,29 @@ impl Db {
         let pool = SqlitePool::connect("sqlite://data.db?mode=rwc").await?;
         Ok(Self { pool })
     }
+    #[cfg(test)]
+    pub(crate) fn from_pool(pool: SqlitePool) -> Db {
+        Self { pool }
+    }
     pub async fn migrate(&self) -> anyhow::Result<()> {
         sqlx::migrate!().run(&self.pool).await?;
         Ok(())
+    }
+    pub async fn apply_writes(
+        &self,
+        actions: Vec<WriteContribution>,
+    ) -> Result<Vec<WriteError>, DbError> {
+        let mut tx = self.pool.begin().await?;
+        let mut failed = vec![];
+        for action in actions {
+            let goal = action.goal;
+            if let Err(source) = Db::write_contribution(&mut tx, action).await {
+                tracing::warn!("write failed for goal {goal}: {source:?}");
+                failed.push(WriteError { goal, source });
+            }
+        }
+        tx.commit().await?;
+        Ok(failed)
     }
     pub async fn find_user(&self, username: &Username) -> anyhow::Result<Option<User>> {
         Ok(sqlx::query_as::<_, UserRow>(
@@ -73,7 +120,7 @@ impl Db {
     ) -> anyhow::Result<Option<Goal>> {
         Ok(
             sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
+                "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at, g.frequency AS period, g.hardcore, g.read_only FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ? AND g.id_name = ? ",
             )
                 .bind(username).bind(goal)
             .fetch_optional(&self.pool)
@@ -83,7 +130,7 @@ impl Db {
     pub(crate) async fn get_goals(&self, username: &Username) -> anyhow::Result<Vec<Goal>> {
         Ok(
             sqlx::query_as::<_, GoalRow>(
-                "SELECT g.id, g.id_name, g.display_name, unit, g.user_id, g.created_at FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
+                "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at, g.frequency AS period, g.hardcore, g.read_only FROM goals g JOIN users u on g.user_id = u.id WHERE u.username = ?",
             )
                 .bind(username)
             .fetch_all(&self.pool)
@@ -116,44 +163,19 @@ impl Db {
                 .await?.into_iter().map(Contribution::from).collect()
             )
     }
-
-    /*
-     * Returns None if contribution didn't exist & previous ContributionRow
-     */
-    pub(crate) async fn insert_contribution(
+    pub(crate) async fn get_action_targets(
         &self,
-        goal: &Goal,
-        contribution: &Contribution,
-        overwrite: bool,
-    ) -> Result<(), DbError> {
-        const INSERT_OR_UPDATE: &str =
-            "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?)
-     ON CONFLICT (date, goal_id) DO UPDATE SET value = excluded.value";
-        const INSERT_OR_SKIP: &str =
-            "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?)
-     ON CONFLICT (date, goal_id) DO NOTHING";
-
-        let sql = if overwrite {
-            INSERT_OR_UPDATE
-        } else {
-            INSERT_OR_SKIP
-        };
-        let request = sqlx::query(sql)
-            .bind(&contribution.date)
-            .bind(&contribution.value)
-            .bind(&goal.id)
-            .execute(&self.pool)
-            .await?;
-
-        if request.rows_affected() == 0 {
-            return Err(DbError::ContributionAlreadyExists(
-                self.find_contrib(&goal.id, &contribution.date)
-                    .await?
-                    .expect("Has to exist"),
-            ));
-        };
-
-        Ok(())
+        goal_id: &Id,
+    ) -> Result<Vec<(Goal, GoalActionType)>, DbError> {
+        Ok(sqlx::query_as::<_, ActionTargetRow>(
+        "SELECT g.id, g.id_name, g.display_name, g.unit, g.user_id, g.created_at, g.frequency AS period, g.hardcore, g.read_only, ga.kind FROM goal_actions ga JOIN goals g ON g.id = ga.action_goal_id WHERE ga.goal_id = ?",
+    )
+    .bind(goal_id)
+    .fetch_all(&self.pool)
+    .await?
+    .into_iter()
+    .map(|row| (Goal::from(row.goal), row.kind))
+    .collect())
     }
 
     pub(crate) async fn create_user(
@@ -182,16 +204,56 @@ impl Db {
         unit: &GoalUnit,
         user_id: &Id,
         date: &Date,
+        period: Option<GoalPeriod>,
+        hardcore: bool,
     ) -> Result<(), DbError> {
         let request =
-            sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id_name, user_id) DO NOTHING")
+            sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at, read_only, frequency, hardcore) VALUES (?, ?, ?, ?, ?, ?, ? ,?) ON CONFLICT (id_name, user_id) DO NOTHING")
                 .bind(&name_id)
-                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date)
+                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date).bind(false).bind(&period).bind(&hardcore)
                 .execute(&self.pool)
                 .await?;
 
         if request.rows_affected() == 0 {
             return Err(DbError::GoalUniqueConstraintViolated);
+        }
+        Ok(())
+    }
+    pub(crate) async fn create_goal_action(
+        &self,
+        main_goal_id: &Id,
+        side_ids: Vec<Id>,
+        kind: GoalActionType,
+    ) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        for side_id in side_ids {
+            let request = sqlx::query("INSERT INTO goal_actions(goal_id, action_goal_id, kind) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+                .bind(main_goal_id)
+                .bind(side_id)
+                .bind(kind)
+                .execute(&mut *tx)
+                .await?;
+            if request.rows_affected() == 0 {
+                return Err(DbError::GoalActionUniqueConstraintViolated);
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub(crate) async fn remove_goal_action(
+        &self,
+        main_goal_id: &Id,
+        side_id: &Id,
+    ) -> Result<(), DbError> {
+        let request =
+            sqlx::query("DELETE FROM goal_actions WHERE goal_id = ? AND action_goal_id = ?")
+                .bind(main_goal_id)
+                .bind(side_id)
+                .execute(&self.pool)
+                .await?;
+
+        if request.rows_affected() == 0 {
+            return Err(DbError::GoalActionNotFound);
         }
         Ok(())
     }
@@ -214,6 +276,48 @@ impl Db {
             DbError::DataNotFound
         })
     }
+    async fn write_contribution(
+        tx: &mut SqliteConnection,
+        write: WriteContribution,
+    ) -> Result<(), DbError> {
+        let sql = write.mode.get_sql();
+        let request = sqlx::query(sql)
+            .bind(&write.contribution.date)
+            .bind(&write.contribution.value)
+            .bind(&write.goal)
+            .execute(&mut *tx)
+            .await?;
+
+        if request.rows_affected() == 0 {
+            match write.mode {
+                WriteMode::Overwrite | WriteMode::Increment => {
+                    return Err(DbError::ContributionWriteFailed(write));
+                }
+                WriteMode::Insert => {
+                    let contrib =
+                        Db::find_contrib_with_conn(tx, &write.goal, &write.contribution.date)
+                            .await?
+                            .unwrap();
+                    return Err(DbError::ContributionAlreadyExists(contrib));
+                }
+            }
+        }
+        Ok(())
+    }
+    async fn find_contrib_with_conn(
+        conn: &mut SqliteConnection,
+        goal_id: &Id,
+        date: &Date,
+    ) -> Result<Option<Contribution>, DbError> {
+        Ok(
+            sqlx::query_as::<_, ContributionRow>(
+                "SELECT c.id, c.date, c.value, c.goal_id FROM contributions c JOIN goals g on g.id = c.goal_id WHERE g.id = ? AND date = ?"
+            )
+                .bind(goal_id).bind(date)
+            .fetch_optional(conn)
+                .await?.map(Contribution::from)
+            )
+    }
 }
 
 impl From<GoalRow> for Goal {
@@ -224,6 +328,11 @@ impl From<GoalRow> for Goal {
             display_name: value.display_name,
             unit: value.unit,
             created_at: value.created_at,
+            frequency: value.period.map(|period| GoalFrequency {
+                period,
+                hardcore: value.hardcore,
+            }),
+            read_only: value.read_only,
         }
     }
 }
@@ -243,6 +352,38 @@ impl From<ContributionRow> for Contribution {
         Self {
             date: value.date,
             value: value.value,
+        }
+    }
+}
+
+impl From<GoalActionType> for WriteMode {
+    fn from(value: GoalActionType) -> Self {
+        match value {
+            GoalActionType::Increment => Self::Increment,
+            GoalActionType::Set => Self::Insert,
+        }
+    }
+}
+
+impl WriteMode {
+    fn get_sql(&self) -> &'static str {
+        match *self {
+            Self::Increment => {
+                "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?) ON CONFLICT (date, goal_id) DO UPDATE SET value = value + excluded.value RETURNING value"
+            }
+            Self::Overwrite => {
+                "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?) ON CONFLICT (date, goal_id) DO UPDATE SET value = excluded.value"
+            }
+            Self::Insert => {
+                "INSERT INTO contributions (date, value, goal_id) VALUES (?, ?, ?) ON CONFLICT (date, goal_id) DO NOTHING"
+            }
+        }
+    }
+    pub fn mode_from_overwrite(overwrite: bool) -> WriteMode {
+        if overwrite == true {
+            WriteMode::Overwrite
+        } else {
+            WriteMode::Insert
         }
     }
 }

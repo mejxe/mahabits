@@ -123,7 +123,7 @@ paths:
                 required: [response]
                 properties:
                   response:
-                    $ref: '#/components/schemas/GoalDetails'
+                    $ref: '#/components/schemas/Goal'
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -133,6 +133,9 @@ paths:
     post:
       operationId: addContribution
       summary: Post a contribution to a date.
+      description: |
+        If the goal has a frequency, the date must be in the current period
+        (UTC): today, this week (Monday to Sunday) or this month.
       requestBody:
         required: true
         content:
@@ -141,7 +144,9 @@ paths:
               $ref: '#/components/schemas/GoalContributionPost'
       responses:
         '200':
-          description: The contribution was added (or overwritten).
+          description: |
+            The contribution was added (or overwritten). If `special` was set,
+            actions that failed are listed in `warnings`.
           content:
             application/json:
               schema:
@@ -149,8 +154,15 @@ paths:
                 required: [response]
                 properties:
                   response:
-                    type: string
-                    example: Your contribution was added
+                    $ref: '#/components/schemas/GoalContributionPostResponse'
+              example:
+                response:
+                  date: '20261222'
+                  value: 5
+                  warnings:
+                    - code: ACTION_ERROR
+                      goal: reading
+                      message: Contribution already exists
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -164,10 +176,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
-                error: 'Contribution already exists: {2026-12-22: 5 pages}'
+                error: 'Contribution already exists: {2026-12-22: 5}'
                 retryable: false
         '422':
-          $ref: '#/components/responses/ValidationError'
+          description: |
+            Either the date is outside the current period of the goal's frequency
+            (`ErrorResponse`), or the request body is invalid (plain text, returned
+            by the framework).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Your goal can only be contributed to for today's date.
+                retryable: false
+            text/plain:
+              schema:
+                type: string
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -179,9 +204,8 @@ paths:
       operationId: getGoalVerbose
       summary: Get more detailed statistics about the user's goal.
       description: |
-        Verbose variant of `GET /users/{username}/{goal}`, returning more
-        detailed statistics about the goal. Work in progress: the payload
-        format is not finalized yet.
+        Verbose variant of `GET /users/{username}/{goal}`. Also returns the sum
+        of contributions, the current streak and the goal's actions.
       security: []
       responses:
         '200':
@@ -193,7 +217,24 @@ paths:
                 required: [response]
                 properties:
                   response:
-                    type: object
+                    $ref: '#/components/schemas/GoalDetailsVerbose'
+              example:
+                response:
+                  idName: reading
+                  displayName: Reading
+                  unit: pages
+                  createdAt: '20261220'
+                  frequency:
+                    period: days
+                    hardcore: false
+                  readOnly: false
+                  contributionsSum: 25
+                  streak:
+                    length: 3
+                    periods: days
+                  actions:
+                    - goal: learning
+                      kind: increment
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -238,7 +279,7 @@ paths:
       security: []
       responses:
         '200':
-          description: Returns the contribution.
+          description: Returns the contribution and the goal's current streak.
           content:
             application/json:
               schema:
@@ -246,11 +287,112 @@ paths:
                 required: [response]
                 properties:
                   response:
-                    $ref: '#/components/schemas/GoalContribution'
+                    $ref: '#/components/schemas/GoalContributionDetails'
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{username}/{goal}/actions/add:
+    parameters:
+      - $ref: '#/components/parameters/Username'
+      - $ref: '#/components/parameters/Goal'
+    post:
+      operationId: addGoalActions
+      summary: Add actions to a goal.
+      description: |
+        Each goal in `goals` becomes a separate action. All of them must belong to
+        the same user. If any of them cannot be added, none are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalActionAdd'
+      responses:
+        '200':
+          description: The actions were added.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response]
+                properties:
+                  response:
+                    type: string
+              example:
+                response: Success
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The goal already has an action for one of the given goals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Action already exists
+                retryable: false
+        '422':
+          description: |
+            Either the goal targets itself (`ErrorResponse`), or the request body is
+            invalid (plain text, returned by the framework).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Goal action can't target its own goal
+                retryable: false
+            text/plain:
+              schema:
+                type: string
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{username}/{goal}/actions/remove:
+    parameters:
+      - $ref: '#/components/parameters/Username'
+      - $ref: '#/components/parameters/Goal'
+    post:
+      operationId: removeGoalAction
+      summary: Remove an action from a goal.
+      description: |
+        Removes the action that writes to `goal`. Returns 404 if there is none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalActionRemove'
+      responses:
+        '200':
+          description: The action was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response]
+                properties:
+                  response:
+                    type: string
+              example:
+                response: Success
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            The request body is invalid (plain text, returned by the framework).
+          content:
+            text/plain:
+              schema:
+                type: string
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -342,9 +484,39 @@ components:
       minLength: 22
       maxLength: 22
 
+    GoalFrequency:
+      type: object
+      required: [period, hardcore]
+      description: How often the goal has to be contributed to.
+      properties:
+        period:
+          $ref: '#/components/schemas/PeriodUnit'
+        hardcore:
+          type: boolean
+
+    PeriodUnit:
+      type: string
+      enum: [days, weeks, months]
+      description: |
+        Period of a goal, as returned in responses. `days`, `weeks` and `months`
+        correspond to `Daily`, `Weekly` and `Monthly` in `GoalCreateDetails`.
+
+    Streak:
+      type: object
+      required: [length, periods]
+      properties:
+        length:
+          type: integer
+          minimum: 0
+          description: |
+            Number of consecutive periods with a contribution, up to now (UTC).
+            A missing contribution in the current period does not break the streak.
+        periods:
+          $ref: '#/components/schemas/PeriodUnit'
+
     Goal:
       type: object
-      required: [idName, displayName, unit]
+      required: [idName, displayName, unit, createdAt, frequency, readOnly]
       properties:
         idName:
           $ref: '#/components/schemas/GoalId'
@@ -358,6 +530,13 @@ components:
           maxLength: 10
         createdAt:
           $ref: '#/components/schemas/Date'
+        frequency:
+          description: '`null` if the goal has no frequency.'
+          oneOf:
+            - $ref: '#/components/schemas/GoalFrequency'
+            - type: 'null'
+        readOnly:
+          type: boolean
 
     ErrorResponse:
       type: object
@@ -424,6 +603,14 @@ components:
           minLength: 3
           maxLength: 10
           description: What are you counting? Specify in plural form, like minutes, commits.
+        frequency:
+          type: [string, 'null']
+          enum: [Daily, Weekly, Monthly, null]
+          description: How often the goal has to be contributed to. Omit for no frequency.
+        hardcore:
+          type: boolean
+          default: false
+          description: Can only be `true` if `frequency` is set.
 
     GoalCreateResponse:
       type: object
@@ -432,22 +619,46 @@ components:
         createdAt:
           $ref: '#/components/schemas/Date'
 
-    GoalDetails:
+    GoalDetailsVerbose:
+      allOf:
+        - $ref: '#/components/schemas/Goal'
+        - type: object
+          required: [contributionsSum, streak, actions]
+          properties:
+            contributionsSum:
+              type: integer
+              minimum: 0
+              description: Sum of all contributions to the goal.
+            streak:
+              description: Current streak of the goal, `null` if the goal has no frequency.
+              oneOf:
+                - $ref: '#/components/schemas/Streak'
+                - type: 'null'
+            actions:
+              type: array
+              description: |
+                Actions run by contributions posted with `special`. Empty if the
+                goal has none.
+              items:
+                $ref: '#/components/schemas/GoalAction'
+
+    GoalAction:
       type: object
-      required: [idName, displayName, createdAt, contributionsSum, unit]
+      required: [goal, kind]
       properties:
-        idName:
-          $ref: '#/components/schemas/GoalId'
-        displayName:
-          type: string
-          description: The name of the goal.
-        createdAt:
-          $ref: '#/components/schemas/Date'
-        contributionsSum:
-          type: integer
-          minimum: 0
-        unit:
-          type: string
+        goal:
+          allOf:
+            - $ref: '#/components/schemas/GoalId'
+          description: Goal the contribution is also written to.
+        kind:
+          $ref: '#/components/schemas/GoalActionType'
+
+    GoalActionType:
+      type: string
+      enum: [set, increment]
+      description: |
+        `set`: write the value only if the date is empty.
+        `increment`: add the value to the existing one.
 
     GoalContributionPost:
       type: object
@@ -464,6 +675,71 @@ components:
           type: boolean
           default: false
           description: Overwrite an existing contribution for that date.
+        special:
+          type: boolean
+          default: false
+          description: |
+            Run the goal's actions, which write the same contribution to other
+            goals. `increment` adds to the existing value, `set` only writes if
+            the date is empty. Failed actions are returned in `warnings`.
+
+            Actions run every time this is `true`: together with `overwrite`,
+            `increment` is added again.
+
+    GoalContributionPostResponse:
+      type: object
+      required: [value, date, warnings]
+      properties:
+        value:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+          description: User's contribution.
+        date:
+          $ref: '#/components/schemas/Date'
+        warnings:
+          type: array
+          description: Actions that failed. Empty if there were none.
+          items:
+            $ref: '#/components/schemas/Warning'
+
+    Warning:
+      type: object
+      required: [code, goal, message]
+      properties:
+        code:
+          type: string
+          enum: [ACTION_ERROR, ACTIONS_NOT_RUN]
+          description: |
+            `ACTION_ERROR`: the write to `goal` failed.
+            `ACTIONS_NOT_RUN`: none of the actions were run because of an internal error.
+        goal:
+          description: Goal the action failed for, `null` if unknown.
+          oneOf:
+            - $ref: '#/components/schemas/GoalId'
+            - type: 'null'
+        message:
+          type: string
+          description: Human-readable message.
+
+    GoalActionAdd:
+      type: object
+      required: [action, goals]
+      properties:
+        action:
+          $ref: '#/components/schemas/GoalActionType'
+        goals:
+          type: array
+          description: Goals the contribution is also written to.
+          items:
+            $ref: '#/components/schemas/GoalId'
+
+    GoalActionRemove:
+      type: object
+      required: [goal]
+      properties:
+        goal:
+          $ref: '#/components/schemas/GoalId'
 
     GoalContribution:
       type: object
@@ -476,6 +752,25 @@ components:
           description: User's contribution.
         date:
           $ref: '#/components/schemas/Date'
+
+    GoalContributionDetails:
+      type: object
+      required: [value, date, streak]
+      properties:
+        value:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+          description: User's contribution.
+        date:
+          $ref: '#/components/schemas/Date'
+        streak:
+          description: |
+            Current streak of the goal, not the streak on the requested date.
+            `null` if the goal has no frequency.
+          oneOf:
+            - $ref: '#/components/schemas/Streak'
+            - type: 'null'
 
     GoalContributionsResponse:
       type: object

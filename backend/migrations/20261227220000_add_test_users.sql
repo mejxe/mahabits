@@ -8,40 +8,40 @@ INSERT INTO users(id, username, display_name, api_key, created_at) VALUES
   (4, 'te4', 'Shortest username', X'8836f437234561163231903baeaac05fe6ebca5ecb6d377f33962c58721c4402', '2025-12-31'),
   (5, 'test_user5', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', X'2f73426c25fa9889fa02b7bd679821b5f274cba6fbd47e0e4936773ea167e992', '2026-12-27');
 
-INSERT INTO goals(id, id_name, display_name, unit, user_id, created_at) VALUES
-  (1, 'empty', 'Empty goal', 'pages', 1, '2026-01-01'),
-  (2, 'single', 'Single contribution', 'pages', 1, '2026-01-01'),
-  (3, 'full', 'Ten contributions', 'pages', 1, '2026-01-01'),
-  (4, 'streak', 'Ten days in a row', 'minutes', 1, '2026-01-01'),
-  (5, 'random', 'Random goal', 'commits', 1, '2026-01-01'),
-  (6, 'max', 'Biggest value', 'points', 2, '2026-06-15'),
-  (7, 'abc', 'Shortest id and unit', 'kms', 2, '2026-06-15'),
-  (8, 'abcdefghij', 'Longest id and unit', 'kilometers', 2, '2026-06-15'),
-  (9, 'short', 'S', 'pages', 2, '2026-06-15'),
-  (10, 'long', 'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL', 'pages', 2, '2026-06-15'),
-  (11, 'leap', 'Leap day', 'minutes', 3, '2024-02-29'),
-  (12, 'newyear', 'Turn of the year', 'minutes', 3, '2024-02-29'),
-  (13, 'gaps', 'Long gaps', 'pages', 3, '2024-02-29'),
-  (14, 'same', 'Same value every day', 'pages', 3, '2024-02-29'),
-  (15, 'spike', 'One huge spike', 'pages', 3, '2024-02-29'),
-  (16, 'before', 'Before creation', 'pages', 4, '2026-12-01'),
-  (17, 'future', 'Future date', 'pages', 4, '2025-12-31'),
-  (18, 'test', 'Same id as other user', 'commits', 4, '2025-12-31'),
-  (19, 'goal1', 'Goal 1', 'commits', 4, '2025-12-31'),
-  (20, 'goal2', 'Goal 2', 'commits', 4, '2025-12-31'),
-  (21, 'goal1', 'Goal 1', 'pages', 5, '2026-12-27'),
-  (22, 'goal2', 'Goal 2', 'pages', 5, '2026-12-27'),
-  (23, 'goal3', 'Goal 3', 'pages', 5, '2026-12-27'),
-  (24, 'goal4', 'Goal 4', 'pages', 5, '2026-12-27'),
-  (25, 'goal5', 'Goal 5', 'pages', 5, '2026-12-27'),
-  (26, 'code', 'Daily commits', 'commits', 0, '2025-12-28'),
-  (27, 'reading', 'Reading books', 'pages', 0, '2026-07-01'),
-  (28, 'running', 'Morning runs', 'kilometers', 0, '2026-03-01'),
-  (29, 'water', 'Glasses of water', 'glasses', 0, '2026-09-01'),
-  (30, 'guitar', 'Guitar practice', 'minutes', 0, '2026-05-01'),
-  (31, 'chess', 'Chess games', 'games', 0, '2026-10-01'),
-  (32, 'newgoal', 'Just started', 'minutes', 0, '2026-12-27'),
-  (33, 'unused', 'Never started', 'pages', 0, '2026-02-01');
+INSERT INTO goals(id, id_name, display_name, unit, user_id, created_at, frequency, hardcore, read_only) VALUES
+  (1, 'empty', 'Empty goal', 'pages', 1, '2026-01-01', NULL, 0, 0),
+  (2, 'single', 'Single contribution', 'pages', 1, '2026-01-01', NULL, 0, 0),
+  (3, 'full', 'Ten contributions', 'pages', 1, '2026-01-01', NULL, 0, 0),
+  (4, 'streak', 'Ten days in a row', 'minutes', 1, '2026-01-01', NULL, 0, 0),
+  (5, 'random', 'Random goal', 'commits', 1, '2026-01-01', NULL, 0, 0),
+  (6, 'max', 'Biggest value', 'points', 2, '2026-06-15', NULL, 0, 0),
+  (7, 'abc', 'Shortest id and unit', 'kms', 2, '2026-06-15', NULL, 0, 0),
+  (8, 'abcdefghij', 'Longest id and unit', 'kilometers', 2, '2026-06-15', NULL, 0, 0),
+  (9, 'short', 'S', 'pages', 2, '2026-06-15', NULL, 0, 0),
+  (10, 'long', 'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL', 'pages', 2, '2026-06-15', NULL, 0, 0),
+  (11, 'leap', 'Leap day', 'minutes', 3, '2024-02-29', NULL, 0, 0),
+  (12, 'newyear', 'Turn of the year', 'minutes', 3, '2024-02-29', NULL, 0, 0),
+  (13, 'gaps', 'Long gaps', 'pages', 3, '2024-02-29', NULL, 0, 0),
+  (14, 'same', 'Same value every day', 'pages', 3, '2024-02-29', NULL, 0, 0),
+  (15, 'spike', 'One huge spike', 'pages', 3, '2024-02-29', NULL, 0, 0),
+  (16, 'before', 'Before creation', 'pages', 4, '2026-12-01', NULL, 0, 0),
+  (17, 'future', 'Future date', 'pages', 4, '2025-12-31', NULL, 0, 0),
+  (18, 'test', 'Same id as other user', 'commits', 4, '2025-12-31', NULL, 0, 0),
+  (19, 'goal1', 'Goal 1', 'commits', 4, '2025-12-31', NULL, 0, 0),
+  (20, 'goal2', 'Goal 2', 'commits', 4, '2025-12-31', NULL, 0, 0),
+  (21, 'goal1', 'Goal 1', 'pages', 5, '2026-12-27', NULL, 0, 0),
+  (22, 'goal2', 'Goal 2', 'pages', 5, '2026-12-27', NULL, 0, 0),
+  (23, 'goal3', 'Goal 3', 'pages', 5, '2026-12-27', NULL, 0, 0),
+  (24, 'goal4', 'Goal 4', 'pages', 5, '2026-12-27', NULL, 0, 0),
+  (25, 'goal5', 'Goal 5', 'pages', 5, '2026-12-27', NULL, 0, 0),
+  (26, 'code', 'Daily commits', 'commits', 0, '2025-12-28', 'daily', 0, 0),
+  (27, 'reading', 'Reading books', 'pages', 0, '2026-07-01', 'daily', 1, 0),
+  (28, 'running', 'Morning runs', 'kilometers', 0, '2026-03-01', 'weekly', 0, 0),
+  (29, 'water', 'Glasses of water', 'glasses', 0, '2026-09-01', 'daily', 0, 0),
+  (30, 'guitar', 'Guitar practice', 'minutes', 0, '2026-05-01', 'weekly', 0, 0),
+  (31, 'chess', 'Chess games', 'games', 0, '2026-10-01', 'monthly', 1, 0),
+  (32, 'newgoal', 'Just started', 'minutes', 0, '2026-12-27', 'daily', 1, 0),
+  (33, 'unused', 'Never started', 'pages', 0, '2026-02-01', NULL, 0, 0);
 
 -- test1/empty: no contributions
 
@@ -378,3 +378,33 @@ INSERT INTO contributions(date, value, goal_id) VALUES
   ('2026-12-27', 1, 32);
 
 -- mejxe/unused: no contributions
+
+-- mejxe: keep streaks alive up to the day the database is created (UTC, like Date::now()).
+-- daily: code, reading, water, newgoal; weekly (Mondays): running, guitar; monthly (1st): chess
+WITH RECURSIVE days(day) AS (
+  SELECT '2026-12-28' WHERE '2026-12-28' <= date('now')
+  UNION ALL
+  SELECT date(day, '+1 day') FROM days WHERE day < date('now')
+)
+INSERT INTO contributions(date, value, goal_id)
+SELECT d.day, 1 + (CAST(strftime('%j', d.day) AS INTEGER) * 7 + g.id) % 10, g.id
+FROM days d JOIN goals g ON g.user_id = 0
+WHERE g.frequency = 'daily'
+   OR (g.frequency = 'weekly' AND strftime('%w', d.day) = '1')
+   OR (g.frequency = 'monthly' AND strftime('%d', d.day) = '01');
+
+-- mejxe/pending, mejxe/pendweek: streak up to the previous period, nothing in the current one
+-- (relative to the day the database is created, UTC)
+INSERT INTO goals(id, id_name, display_name, unit, user_id, created_at, frequency, hardcore, read_only) VALUES
+  (34, 'pending', 'Not done today yet', 'pages', 0, date('now', '-5 days'), 'daily', 0, 0),
+  (35, 'pendweek', 'Not done this week yet', 'pages', 0, date('now', '-28 days'), 'weekly', 0, 0);
+
+-- 5 days: from 5 days ago to yesterday
+INSERT INTO contributions(date, value, goal_id) VALUES
+  (date('now', '-5 days'), 3, 34), (date('now', '-4 days'), 7, 34), (date('now', '-3 days'), 2, 34),
+  (date('now', '-2 days'), 5, 34), (date('now', '-1 day'), 4, 34);
+
+-- 3 weeks: Sundays of the three previous weeks ('-7 days', 'weekday 0' = last Sunday before this week)
+INSERT INTO contributions(date, value, goal_id) VALUES
+  (date('now', '-21 days', 'weekday 0'), 10, 35), (date('now', '-14 days', 'weekday 0'), 12, 35),
+  (date('now', '-7 days', 'weekday 0'), 8, 35);

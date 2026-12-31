@@ -41,6 +41,8 @@ async fn try_add_goal(db: &Db, user: &User, name: &str) -> Result<(), DbError> {
         &GoalUnit::try_new("pages".to_string()).unwrap(),
         &user.id,
         &date("20260101"),
+        None,
+        false,
     )
     .await
 }
@@ -50,6 +52,22 @@ async fn add_goal(db: &Db, user: &User, name: &str) -> Goal {
         .await
         .unwrap()
         .unwrap()
+}
+
+/// Single write, without the error collecting done by `apply_writes`.
+async fn write(
+    db: &Db,
+    goal: &Goal,
+    contribution: Contribution,
+    mode: WriteMode,
+) -> Result<(), DbError> {
+    let mut conn = db.pool.acquire().await?;
+    let write = WriteContribution {
+        contribution,
+        goal: goal.id,
+        mode,
+    };
+    Db::write_contribution(&mut conn, write).await
 }
 
 // Users
@@ -156,7 +174,7 @@ async fn inserts_and_finds_contribution(pool: SqlitePool) {
     let user = add_user(&db, "alice", 1).await;
     let goal = add_goal(&db, &user, "reading").await;
 
-    db.insert_contribution(&goal, &contribution("20260102", 3), false)
+    write(&db, &goal, contribution("20260102", 3), WriteMode::Insert)
         .await
         .unwrap();
 
@@ -172,13 +190,11 @@ async fn insert_without_overwrite_keeps_old_value(pool: SqlitePool) {
     let user = add_user(&db, "alice", 1).await;
     let goal = add_goal(&db, &user, "reading").await;
     let day = "20260102";
-    db.insert_contribution(&goal, &contribution(day, 3), false)
+    write(&db, &goal, contribution(day, 3), WriteMode::Insert)
         .await
         .unwrap();
 
-    let result = db
-        .insert_contribution(&goal, &contribution(day, 5), false)
-        .await;
+    let result = write(&db, &goal, contribution(day, 5), WriteMode::Insert).await;
     assert!(matches!(
         result,
         Err(DbError::ContributionAlreadyExists(existing)) if existing.value == 3
@@ -194,11 +210,11 @@ async fn insert_with_overwrite_replaces_value(pool: SqlitePool) {
     let user = add_user(&db, "alice", 1).await;
     let goal = add_goal(&db, &user, "reading").await;
     let day = "20260102";
-    db.insert_contribution(&goal, &contribution(day, 3), false)
+    write(&db, &goal, contribution(day, 3), WriteMode::Insert)
         .await
         .unwrap();
 
-    db.insert_contribution(&goal, &contribution(day, 5), true)
+    write(&db, &goal, contribution(day, 5), WriteMode::Overwrite)
         .await
         .unwrap();
 
@@ -219,10 +235,110 @@ async fn sum_counts_only_given_goal(pool: SqlitePool) {
         (&reading, "20260103", 4),
         (&running, "20260102", 10),
     ] {
-        db.insert_contribution(goal, &contribution(day, value), false)
+        write(&db, goal, contribution(day, value), WriteMode::Insert)
             .await
             .unwrap();
     }
 
     assert_eq!(db.get_goal_contribution_sum(&reading.id).await.unwrap(), 7);
+}
+
+#[sqlx::test]
+async fn increment_creates_and_then_adds(pool: SqlitePool) {
+    let db = Db { pool };
+    let user = add_user(&db, "alice", 1).await;
+    let goal = add_goal(&db, &user, "reading").await;
+    let day = "20260102";
+
+    for expected in [3, 6] {
+        write(&db, &goal, contribution(day, 3), WriteMode::Increment)
+            .await
+            .unwrap();
+        let stored = db.find_contrib(&goal.id, &date(day)).await.unwrap();
+        assert_eq!(stored.unwrap().value, expected);
+    }
+}
+
+#[sqlx::test]
+async fn apply_writes_returns_failures_and_saves_the_rest(pool: SqlitePool) {
+    let db = Db { pool };
+    let user = add_user(&db, "alice", 1).await;
+    let reading = add_goal(&db, &user, "reading").await;
+    let running = add_goal(&db, &user, "running").await;
+    let day = "20260102";
+    write(&db, &reading, contribution(day, 3), WriteMode::Insert)
+        .await
+        .unwrap();
+
+    // taken day, goal that does not exist, correct write
+    let writes = [reading.id, Id::from(999_999), running.id]
+        .map(|goal| WriteContribution {
+            contribution: contribution(day, 5),
+            goal,
+            mode: WriteMode::Insert,
+        })
+        .to_vec();
+    let failed = db.apply_writes(writes).await.unwrap();
+
+    assert!(matches!(
+        failed.as_slice(),
+        [
+            WriteError {
+                source: DbError::ContributionAlreadyExists(_),
+                ..
+            },
+            WriteError {
+                source: DbError::SQLGenericError(_),
+                ..
+            }
+        ]
+    ));
+    let kept = db.find_contrib(&reading.id, &date(day)).await.unwrap();
+    assert_eq!(kept.unwrap().value, 3);
+    let saved = db.find_contrib(&running.id, &date(day)).await.unwrap();
+    assert_eq!(saved.unwrap().value, 5);
+}
+
+// Goal actions
+
+#[sqlx::test]
+async fn removes_single_target_of_action(pool: SqlitePool) {
+    let db = Db { pool };
+    let user = add_user(&db, "alice", 1).await;
+    let main = add_goal(&db, &user, "main").await;
+    let first = add_goal(&db, &user, "first").await;
+    let second = add_goal(&db, &user, "second").await;
+    db.create_goal_action(&main.id, vec![first.id, second.id], GoalActionType::Set)
+        .await
+        .unwrap();
+
+    db.remove_goal_action(&main.id, &first.id).await.unwrap();
+
+    let left = db.get_action_targets(&main.id).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].0.id, second.id);
+    let again = db.remove_goal_action(&main.id, &first.id).await;
+    assert!(matches!(again, Err(DbError::GoalActionNotFound)));
+}
+
+#[sqlx::test]
+async fn duplicate_target_adds_nothing(pool: SqlitePool) {
+    let db = Db { pool };
+    let user = add_user(&db, "alice", 1).await;
+    let main = add_goal(&db, &user, "main").await;
+    let first = add_goal(&db, &user, "first").await;
+    let second = add_goal(&db, &user, "second").await;
+    db.create_goal_action(&main.id, vec![first.id], GoalActionType::Set)
+        .await
+        .unwrap();
+
+    let result = db
+        .create_goal_action(&main.id, vec![second.id, first.id], GoalActionType::Set)
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(DbError::GoalActionUniqueConstraintViolated)
+    ));
+    assert_eq!(db.get_action_targets(&main.id).await.unwrap().len(), 1);
 }
