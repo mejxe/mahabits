@@ -8,7 +8,6 @@ services:
     volumes:
       - mahabits-data:/data
     environment:
-      MAHABITS_DB: "data.db"
       MAHABITS_ADDR: "0.0.0.0:3000"
 
 
