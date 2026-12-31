@@ -1,0 +1,16 @@
+services:
+  mahabits:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - mahabits-data:/data
+    environment:
+      MAHABITS_DB: "data.db"
+      MAHABITS_ADDR: "0.0.0.0:3000"
+
+
+volumes:
+  mahabits-data:
