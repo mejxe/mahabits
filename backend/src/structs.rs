@@ -15,7 +15,7 @@ pub struct User {
     pub created_at: Date,
 }
 
-#[derive(Display, Debug, Serialize)]
+#[derive(Display, Debug, Serialize, Clone, Copy)]
 #[display("{}: {}", date, value)]
 pub struct Contribution {
     pub date: Date,
@@ -48,8 +48,24 @@ pub struct GoalFrequency {
     pub hardcore: bool,
 }
 
-#[derive(Serialize, Debug)]
-pub enum GoalAction {
-    Set(Vec<Id>),       //goal id
-    Increment(Vec<Id>), // goal id
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum GoalActionType {
+    Set,       //goal id
+    Increment, // goal id
+}
+
+#[derive(Display, Debug, Serialize, Clone)]
+#[display("{}: {}", contribution, mode)]
+pub struct WriteContribution {
+    pub contribution: Contribution,
+    pub goal: Id,
+    pub mode: WriteMode,
+}
+#[derive(Debug, Clone, Copy, Serialize, Display)]
+pub enum WriteMode {
+    Insert,
+    Overwrite,
+    Increment,
 }

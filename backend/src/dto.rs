@@ -7,7 +7,7 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
 // Newtypes
-#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type)]
+#[derive(Debug, Deserialize, Serialize, Display, Clone, sqlx::Type, Copy, PartialEq)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 pub struct Id(i64);
