@@ -6,6 +6,8 @@ You create a goal, pick what you want to count (pages, kilometers, commits) and 
 
 I wrote it mainly to learn Rust and backend development, so I tried to keep the code simple and the number of dependencies low.
 
+![Goal page with the current streak and a chart of the last 6 months](docs/goal-page.png)
+
 ## Features
 
 - Goals with a custom unit and an optional daily, weekly or monthly frequency.
