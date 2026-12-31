@@ -1,6 +1,5 @@
 use axum::extract::{FromRequestParts, Path};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use rand::random;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

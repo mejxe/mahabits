@@ -1,6 +1,4 @@
-use derive_more::Display;
-use serde::Serialize;
-use sqlx::{SqliteConnection, SqlitePool, SqliteTransaction};
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     api::EncryptedApiKey,

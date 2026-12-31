@@ -1,7 +1,4 @@
-use axum::{
-    Router,
-    extract::{Path, Query},
-};
+use axum::Router;
 use mahabits::{
     AppState,
     api::routes::{goal_create_router, user_router},
