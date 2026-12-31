@@ -94,9 +94,8 @@ export interface paths {
         };
         /**
          * Get more detailed statistics about the user's goal.
-         * @description Verbose variant of `GET /users/{username}/{goal}`, returning more
-         *     detailed statistics about the goal. Work in progress: the payload
-         *     format is not finalized yet.
+         * @description Verbose variant of `GET /users/{username}/{goal}`. Also returns the sum
+         *     of contributions, the current streak and the goal's actions.
          */
         get: operations["getGoalVerbose"];
         put?: never;
@@ -142,6 +141,53 @@ export interface paths {
         get: operations["getContribution"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}/{goal}/actions/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add actions to a goal.
+         * @description Each goal in `goals` becomes a separate action. All of them must belong to
+         *     the same user. If any of them cannot be added, none are.
+         */
+        post: operations["addGoalActions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}/{goal}/actions/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove an action from a goal.
+         * @description Removes the action that writes to `goal`. Returns 404 if there is none.
+         */
+        post: operations["removeGoalAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -230,12 +276,28 @@ export interface components {
         GoalCreateResponse: {
             createdAt: components["schemas"]["Date"];
         };
-        GoalDetails: components["schemas"]["Goal"] & {
+        GoalDetailsVerbose: components["schemas"]["Goal"] & {
             /** @description Sum of all contributions to the goal. */
             contributionsSum: number;
             /** @description Current streak of the goal, `null` if the goal has no frequency. */
             streak: components["schemas"]["Streak"] | null;
+            /**
+             * @description Actions run by contributions posted with `special`. Empty if the
+             *     goal has none.
+             */
+            actions: components["schemas"]["GoalAction"][];
         };
+        GoalAction: {
+            /** @description Goal the contribution is also written to. */
+            goal: components["schemas"]["GoalId"];
+            kind: components["schemas"]["GoalActionType"];
+        };
+        /**
+         * @description `set`: write the value only if the date is empty.
+         *     `increment`: add the value to the existing one.
+         * @enum {string}
+         */
+        GoalActionType: "set" | "increment";
         GoalContributionPost: {
             /** @description User's contribution. */
             contribution: number;
@@ -246,10 +308,42 @@ export interface components {
              */
             overwrite: boolean;
             /**
-             * @description Trigger special behaviours of the goal.
+             * @description Run the goal's actions, which write the same contribution to other
+             *     goals. `increment` adds to the existing value, `set` only writes if
+             *     the date is empty. Failed actions are returned in `warnings`.
+             *
+             *     Actions run every time this is `true`: together with `overwrite`,
+             *     `increment` is added again.
              * @default false
              */
             special: boolean;
+        };
+        GoalContributionPostResponse: {
+            /** @description User's contribution. */
+            value: number;
+            date: components["schemas"]["Date"];
+            /** @description Actions that failed. Empty if there were none. */
+            warnings: components["schemas"]["Warning"][];
+        };
+        Warning: {
+            /**
+             * @description `ACTION_ERROR`: the write to `goal` failed.
+             *     `ACTIONS_NOT_RUN`: none of the actions were run because of an internal error.
+             * @enum {string}
+             */
+            code: "ACTION_ERROR" | "ACTIONS_NOT_RUN";
+            /** @description Goal the action failed for, `null` if unknown. */
+            goal: components["schemas"]["GoalId"] | null;
+            /** @description Human-readable message. */
+            message: string;
+        };
+        GoalActionAdd: {
+            action: components["schemas"]["GoalActionType"];
+            /** @description Goals the contribution is also written to. */
+            goals: components["schemas"]["GoalId"][];
+        };
+        GoalActionRemove: {
+            goal: components["schemas"]["GoalId"];
         };
         GoalContribution: {
             /** @description User's contribution. */
@@ -462,7 +556,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        response: components["schemas"]["GoalDetails"];
+                        response: components["schemas"]["Goal"];
                     };
                 };
             };
@@ -487,15 +581,32 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The contribution was added (or overwritten). */
+            /**
+             * @description The contribution was added (or overwritten). If `special` was set,
+             *     actions that failed are listed in `warnings`.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "date": "20261222",
+                     *         "value": 5,
+                     *         "warnings": [
+                     *           {
+                     *             "code": "ACTION_ERROR",
+                     *             "goal": "reading",
+                     *             "message": "Contribution already exists"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
                     "application/json": {
-                        /** @example Your contribution was added */
-                        response: string;
+                        response: components["schemas"]["GoalContributionPostResponse"];
                     };
                 };
             };
@@ -512,7 +623,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Contribution already exists: {2026-12-22: 5 pages}",
+                     *       "error": "Contribution already exists: {2026-12-22: 5}",
                      *       "retryable": false
                      *     }
                      */
@@ -560,8 +671,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "idName": "reading",
+                     *         "displayName": "Reading",
+                     *         "unit": "pages",
+                     *         "createdAt": "20261220",
+                     *         "frequency": {
+                     *           "period": "days",
+                     *           "hardcore": false
+                     *         },
+                     *         "readOnly": false,
+                     *         "contributionsSum": 25,
+                     *         "streak": {
+                     *           "length": 3,
+                     *           "periods": "days"
+                     *         },
+                     *         "actions": [
+                     *           {
+                     *             "goal": "learning",
+                     *             "kind": "increment"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
                     "application/json": {
-                        response: Record<string, never>;
+                        response: components["schemas"]["GoalDetailsVerbose"];
                     };
                 };
             };
@@ -624,6 +761,123 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    addGoalActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalActionAdd"];
+            };
+        };
+        responses: {
+            /** @description The actions were added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "response": "Success"
+                     *     }
+                     */
+                    "application/json": {
+                        response: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description The goal already has an action for one of the given goals. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Action with that name already exists",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /**
+             * @description Either the goal targets itself (`ErrorResponse`), or the request body is
+             *     invalid (plain text, returned by the framework).
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Goal action can't target its own goal",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeGoalAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+                goal: components["parameters"]["Goal"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalActionRemove"];
+            };
+        };
+        responses: {
+            /** @description The action was removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "response": "Success"
+                     *     }
+                     */
+                    "application/json": {
+                        response: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description The request body is invalid (plain text, returned by the framework). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
             500: components["responses"]["InternalError"];
         };
     };

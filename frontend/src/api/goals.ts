@@ -1,10 +1,13 @@
 import { apiGet } from './client'
 import type { components } from './schema'
 
-export type GoalDetails = components['schemas']['GoalDetails']
-export type PeriodUnit = components['schemas']['PeriodUnit']
+type Schemas = components['schemas']
 
-export function getGoal(username: string, goalId: string, signal?: AbortSignal) {
-  const path = `/users/${encodeURIComponent(username)}/${encodeURIComponent(goalId)}`
-  return apiGet<GoalDetails>(path, signal)
+export type PeriodUnit = Schemas['PeriodUnit']
+export type GoalAction = Schemas['GoalAction']
+export type VerboseGoal = Schemas['GoalDetailsVerbose']
+
+export function getVerboseGoal(username: string, goalId: string, signal?: AbortSignal) {
+  const path = `/users/${encodeURIComponent(username)}/${encodeURIComponent(goalId)}/verbose`
+  return apiGet<VerboseGoal>(path, signal)
 }

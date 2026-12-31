@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Contribution } from '../../api/contributions'
-import type { GoalDetails } from '../../api/goals'
+import type { VerboseGoal } from '../../api/goals'
 import { plural } from '../../lib/plural'
 import { ChartSection } from './ChartSection'
 import { DailyBars } from './DailyBars'
@@ -12,11 +12,12 @@ import { YearBottle } from './YearBottle'
 import { yearProgress } from './yearProgress'
 
 type Props = {
-  goal: GoalDetails
+  username: string
+  goal: VerboseGoal
   contributions: Contribution[]
 }
 
-export function GoalView({ goal, contributions }: Props) {
+export function GoalView({ username, goal, contributions }: Props) {
   const [today] = useState(() => new Date())
   const unit = goal.frequency?.period ?? 'days'
   const year = yearProgress(today, contributions, unit)
@@ -26,7 +27,7 @@ export function GoalView({ goal, contributions }: Props) {
 
   return (
     <>
-      <GoalSummary goal={goal} />
+      <GoalSummary username={username} goal={goal} />
       <ChartSection
         title="Last 6 months"
         summary={`active on ${plural(activeDays, 'day')}`}

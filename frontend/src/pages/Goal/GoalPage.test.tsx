@@ -30,12 +30,16 @@ test('shows the goal returned by the API', async () => {
     frequency: { period: 'weeks', hardcore: true },
     readOnly: false,
     streak: { length: 3, periods: 'weeks' },
+    actions: [{ goal: 'reading', kind: 'increment' }],
   }
   const today = toApiDate(new Date())
   const contributions = { [today]: { date: today, value: 42 } }
   const fetchMock = vi.fn(async (url: string) => {
-    const response = url.endsWith('/all') ? { idName: 'books', contributions } : goal
-    return new Response(JSON.stringify({ response }))
+    const responses: Record<string, unknown> = {
+      '/api/users/ada/books/verbose': goal,
+      '/api/users/ada/books/all': { idName: 'books', contributions },
+    }
+    return new Response(JSON.stringify({ response: responses[url] }))
   })
   vi.stubGlobal('fetch', fetchMock)
   render(
@@ -52,6 +56,9 @@ test('shows the goal returned by the API', async () => {
   expect(screen.getByText('42 pages')).toBeTruthy()
   expect(screen.getByText('9 more weeks to fill it')).toBeTruthy()
   expect(screen.getByText('active on 1 day')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'reading' }).getAttribute('href')).toBe(
+    '/users/ada/reading',
+  )
 })
 
 test('describes every day of the chart', () => {

@@ -1,0 +1,22 @@
+.actions {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.actions caption {
+  padding-bottom: 0.25rem;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.actions th,
+.actions td {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.actions th {
+  color: var(--text-muted);
+  font-weight: 400;
+}

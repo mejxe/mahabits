@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { Link, useParams } from 'react-router'
 import { getContributions } from '../../api/contributions'
-import { getGoal } from '../../api/goals'
+import { getVerboseGoal } from '../../api/goals'
 import { LoadError } from '../../components/LoadError/LoadError'
 import { useRequest } from '../../hooks/useRequest'
 import { GoalView } from './GoalView'
@@ -27,7 +27,7 @@ function GoalContent({ username, goalId }: Props) {
   const load = useCallback(
     async (signal: AbortSignal) => {
       const [goal, contributions] = await Promise.all([
-        getGoal(username, goalId, signal),
+        getVerboseGoal(username, goalId, signal),
         getContributions(username, goalId, signal),
       ])
       return { goal, contributions }
@@ -44,6 +44,6 @@ function GoalContent({ username, goalId }: Props) {
         <LoadError title="Could not load this goal" error={state.error} onRetry={retry} />
       )
     case 'success':
-      return <GoalView goal={state.data.goal} contributions={state.data.contributions} />
+      return <GoalView username={username} {...state.data} />
   }
 }
