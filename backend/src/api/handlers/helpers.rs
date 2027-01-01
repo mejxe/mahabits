@@ -3,19 +3,13 @@ use std::{cmp::Reverse, collections::BTreeMap};
 use chrono::TimeDelta;
 
 use super::{
-    super::{
-        requests::GoalContributionPostBody,
-        responses::Warning,
-    },
+    super::{requests::GoalContributionPostBody, responses::Warning},
     AppError,
 };
 use crate::{
     db::Db,
     dto::{Date, GoalNameId, Username},
-    structs::{
-        Contribution, Goal, GoalFrequency, Streak, User, WriteContribution,
-        WriteMode,
-    },
+    structs::{Contribution, Goal, GoalFrequency, Streak, User, WriteContribution, WriteMode},
 };
 pub(super) async fn map_user(username: Username, db: &Db) -> Result<User, AppError> {
     db.find_user(&username).await?.ok_or(AppError::UserNotFound)
@@ -27,12 +21,7 @@ pub(super) async fn map_goal(user: &User, goal_id: GoalNameId, db: &Db) -> Resul
         .ok_or(AppError::GoalNotFound)
 }
 pub(super) async fn map_goals_for_user(user: &User, db: &Db) -> Result<Vec<Goal>, AppError> {
-    Ok(db
-        .get_goals(&user.username)
-        .await?
-        .into_iter()
-        .map(Goal::from)
-        .collect())
+    Ok(db.get_goals(&user.username).await?.into_iter().collect())
 }
 pub(super) async fn map_contrib(
     goal: &Goal,
@@ -51,10 +40,7 @@ pub(super) async fn map_contribs_for_goal(
     let contribs = db.get_all_contribs(&goal.id).await?;
     Ok(contribs
         .into_iter()
-        .map(|contrib| {
-            let contrib = Contribution::from(contrib);
-            (contrib.date.clone(), contrib)
-        })
+        .map(|contrib| (contrib.date, contrib))
         .collect())
 }
 pub(super) async fn add_contribution(
@@ -68,7 +54,7 @@ pub(super) async fn add_contribution(
     };
     let action = WriteContribution {
         contribution,
-        goal: goal.id.clone(),
+        goal: goal.id,
         mode: WriteMode::mode_from_overwrite(contribution_body.overwrite),
     };
 
@@ -89,7 +75,7 @@ pub(super) async fn run_goal_actions(
     let mut warnings = vec![];
     let goal_actions = db.get_action_targets(&goal.id).await?;
     for (goal, action) in &goal_actions {
-        match check_goal_rules(&goal, &contribution.date, &Date::now()) {
+        match check_goal_rules(goal, &contribution.date, &Date::now()) {
             Ok(_) => writes.push(WriteContribution {
                 contribution: *contribution,
                 goal: goal.id,
@@ -119,10 +105,10 @@ pub(super) fn check_goal_rules(
     if goal.read_only {
         return Err(AppError::GoalReadOnly);
     };
-    if let Some(frequency) = &goal.frequency {
-        if frequency.period.start_of(&contrib_date) != frequency.period.start_of(&today) {
-            return Err(AppError::FrequencyPeriodFail);
-        }
+    if let Some(frequency) = &goal.frequency
+        && frequency.period.start_of(contrib_date) != frequency.period.start_of(today)
+    {
+        return Err(AppError::FrequencyPeriodFail);
     }
     Ok(())
 }
@@ -144,7 +130,7 @@ pub(super) async fn calculate_streak(
 
     contributions.sort_by_key(|contrib| Reverse(contrib.date));
 
-    let mut current_date = frequency.period.start_of(&today);
+    let mut current_date = frequency.period.start_of(today);
     let mut streak = 0;
 
     let done_now = contributions

@@ -210,10 +210,10 @@ impl Db {
         date: &Date,
     ) -> Result<(), DbError> {
         let request = sqlx::query("INSERT INTO users(username, display_name, api_key, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING")
-            .bind(&username)
-            .bind(&display_name)
-            .bind(&api_key)
-            .bind(&date)
+            .bind(username)
+            .bind(display_name)
+            .bind(api_key)
+            .bind(date)
             .execute(&self.pool)
             .await?;
         if request.rows_affected() == 0 {
@@ -233,8 +233,8 @@ impl Db {
     ) -> Result<(), DbError> {
         let request =
             sqlx::query("INSERT INTO goals(id_name, display_name, unit, user_id, created_at, read_only, frequency, hardcore) VALUES (?, ?, ?, ?, ?, ?, ? ,?) ON CONFLICT (id_name, user_id) DO NOTHING")
-                .bind(&name_id)
-                .bind(&name_display).bind(&unit).bind(&user_id).bind(&date).bind(false).bind(&period).bind(&hardcore)
+                .bind(name_id)
+                .bind(name_display).bind(unit).bind(user_id).bind(date).bind(false).bind(period).bind(hardcore)
                 .execute(&self.pool)
                 .await?;
 
@@ -282,7 +282,7 @@ impl Db {
         Ok(())
     }
     pub(crate) async fn get_goal_contribution_sum(&self, goal_id: &Id) -> Result<u64, DbError> {
-        let request = sqlx::query_scalar("SELECT SUM(value) FROM goals g INNER JOIN contributions c on g.id = c.goal_id WHERE g.id = ?").bind(&goal_id).fetch_one(&self.pool).await?;
+        let request = sqlx::query_scalar("SELECT SUM(value) FROM goals g INNER JOIN contributions c on g.id = c.goal_id WHERE g.id = ?").bind(goal_id).fetch_one(&self.pool).await?;
         Ok(request)
     }
     pub(crate) async fn verify_api_key(
@@ -291,8 +291,8 @@ impl Db {
         key: &EncryptedApiKey,
     ) -> Result<User, DbError> {
         let request = sqlx::query_as::<_, UserRow>("SELECT id, username, display_name, api_key, created_at FROM users u where u.username = ? AND u.api_key = ?")
-            .bind(&username)
-            .bind(&key)
+            .bind(username)
+            .bind(key)
             .fetch_optional(&self.pool).await?;
 
         request.map(User::from).ok_or_else(|| {
@@ -306,9 +306,9 @@ impl Db {
     ) -> Result<(), DbError> {
         let sql = write.mode.get_sql();
         let request = sqlx::query(sql)
-            .bind(&write.contribution.date)
-            .bind(&write.contribution.value)
-            .bind(&write.goal)
+            .bind(write.contribution.date)
+            .bind(write.contribution.value)
+            .bind(write.goal)
             .execute(&mut *tx)
             .await?;
 
@@ -404,7 +404,7 @@ impl WriteMode {
         }
     }
     pub fn mode_from_overwrite(overwrite: bool) -> WriteMode {
-        if overwrite == true {
+        if overwrite {
             WriteMode::Overwrite
         } else {
             WriteMode::Insert

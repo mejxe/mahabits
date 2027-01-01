@@ -41,7 +41,7 @@ impl FromRequestParts<AppState> for AuthUser {
             .map_err(|_| AppError::IncorrectAuthentication)?;
 
         // api key verified
-        Ok(AuthUser { user: user.into() })
+        Ok(AuthUser { user: user })
     }
 }
 

@@ -2,9 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::dto::{
-    ApiKey, Date, DisplayName, GoalNameId, Username,
-};
+use crate::dto::{ApiKey, Date, DisplayName, GoalNameId, Username};
 
 use crate::structs::{Contribution, Goal, GoalActionType, Streak};
 

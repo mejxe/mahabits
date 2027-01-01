@@ -18,8 +18,7 @@ async fn openapi() -> impl IntoResponse {
 }
 
 pub fn docs_rotuer() -> Router<AppState> {
-    let router = Router::new()
+    Router::new()
         .route("/openapi.yaml", get(openapi))
-        .route("/", get(doc_scalar_page));
-    router
+        .route("/", get(doc_scalar_page))
 }

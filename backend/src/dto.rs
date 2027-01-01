@@ -41,10 +41,7 @@ impl Serialize for Date {
 }
 impl PartialEq<NaiveDate> for Date {
     fn eq(&self, other: &NaiveDate) -> bool {
-        self.0.eq(&other)
-    }
-    fn ne(&self, other: &NaiveDate) -> bool {
-        self.0.ne(&other)
+        self.0.eq(other)
     }
 }
 impl Sub<TimeDelta> for Date {
@@ -145,7 +142,7 @@ impl GoalUnit {
 
 impl GoalNameDisplay {
     pub fn try_new(value: String) -> anyhow::Result<Self> {
-        if value.len() < 1 || value.len() > 50 {
+        if value.is_empty() || value.len() > 50 {
             bail!("Goal name not in the correct range.");
         }
         Ok(GoalNameDisplay(value))

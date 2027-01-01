@@ -30,6 +30,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UserCreateDetails'
+            example:
+              username: alice
+              displayName: Alice
       responses:
         '200':
           description: Successfully created the user.
@@ -41,6 +44,10 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/UserCreateResponse'
+              example:
+                response:
+                  apiKey: UmtIuhgd1pwJTBEtWt6H3A
+                  createdAt: '20261220'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -66,6 +73,20 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/UserDataResponse'
+              example:
+                response:
+                  username: alice
+                  displayName: Alice
+                  createdAt: '20261220'
+                  goals:
+                    - idName: reading
+                      displayName: Reading
+                      unit: pages
+                      createdAt: '20261220'
+                      frequency:
+                        period: days
+                        hardcore: false
+                      readOnly: false
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -85,6 +106,11 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GoalCreateDetails'
+            example:
+              idName: reading
+              displayName: Reading
+              unit: pages
+              frequency: Daily
       responses:
         '200':
           description: Successfully created the goal.
@@ -96,6 +122,9 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/GoalCreateResponse'
+              example:
+                response:
+                  createdAt: '20261220'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -124,6 +153,16 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/Goal'
+              example:
+                response:
+                  idName: reading
+                  displayName: Reading
+                  unit: pages
+                  createdAt: '20261220'
+                  frequency:
+                    period: days
+                    hardcore: false
+                  readOnly: false
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -142,6 +181,10 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GoalContributionPost'
+            example:
+              contribution: 5
+              date: '20261222'
+              special: true
       responses:
         '200':
           description: |
@@ -161,10 +204,19 @@ paths:
                   value: 5
                   warnings:
                     - code: ACTION_ERROR
-                      goal: reading
+                      goal: learning
                       message: Contribution already exists
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The goal is read only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Goal is read only.
+                retryable: false
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -193,6 +245,7 @@ paths:
             text/plain:
               schema:
                 type: string
+              example: 'Failed to deserialize the JSON body into the target type: contribution: invalid value: integer `-5`, expected u32 at line 1 column 18'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -261,6 +314,16 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/GoalContributionsResponse'
+              example:
+                response:
+                  idName: reading
+                  contributions:
+                    '20261221':
+                      date: '20261221'
+                      value: 20
+                    '20261222':
+                      date: '20261222'
+                      value: 5
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -288,6 +351,13 @@ paths:
                 properties:
                   response:
                     $ref: '#/components/schemas/GoalContributionDetails'
+              example:
+                response:
+                  value: 5
+                  date: '20261222'
+                  streak:
+                    length: 3
+                    periods: days
         '400':
           $ref: '#/components/responses/BadPath'
         '404':
@@ -311,6 +381,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GoalActionAdd'
+            example:
+              action: increment
+              goals: [learning]
       responses:
         '200':
           description: The actions were added.
@@ -351,6 +424,7 @@ paths:
             text/plain:
               schema:
                 type: string
+              example: 'Failed to deserialize the JSON body into the target type: action: unknown variant `append`, expected `set` or `increment` at line 1 column 18'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -369,6 +443,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GoalActionRemove'
+            example:
+              goal: learning
       responses:
         '200':
           description: The action was removed.
@@ -393,6 +469,7 @@ paths:
             text/plain:
               schema:
                 type: string
+              example: 'Failed to deserialize the JSON body into the target type: missing field `goal` at line 1 column 2'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -425,6 +502,7 @@ components:
         text/plain:
           schema:
             type: string
+          example: 'Invalid URL: Username not in the correct range.'
     ValidationError:
       description: |
         The request body is invalid (plain text, returned by the framework).
@@ -434,30 +512,63 @@ components:
         text/plain:
           schema:
             type: string
+          example: 'Failed to deserialize the JSON body into the target type: username: Username not in the correct range. at line 1 column 16'
     Unauthorized:
       description: Missing or incorrect API key.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: Authentication failed, please check your api key.
+            retryable: false
     NotFound:
-      description: User, goal or contribution not found.
+      description: User, goal, contribution or goal action not found.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            user:
+              value:
+                error: User not found
+                retryable: false
+            goal:
+              value:
+                error: Goal not found
+                retryable: false
+            contribution:
+              value:
+                error: Contribution not found
+                retryable: false
+            action:
+              value:
+                error: Goal action not found
+                retryable: false
     Conflict:
       description: The resource already exists.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            user:
+              value:
+                error: User with that name already exists
+                retryable: false
+            goal:
+              value:
+                error: Goal with that name already exists
+                retryable: false
     InternalError:
       description: Internal server error.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: Internal error
+            retryable: false
 
   schemas:
     Username:
@@ -465,12 +576,14 @@ components:
       minLength: 3
       maxLength: 10
       pattern: '^[A-Za-z0-9_-]+$'
+      example: alice
       description: ASCII letters, digits, '-' and '_'.
 
     GoalId:
       type: string
       minLength: 3
       maxLength: 10
+      example: reading
       description: Id of the goal's endpoint.
 
     Date:
@@ -568,8 +681,7 @@ components:
             - $ref: '#/components/schemas/ApiKey'
           description: API Key, save it.
         createdAt:
-          type: string
-          format: date-time
+          $ref: '#/components/schemas/Date'
 
     UserDataResponse:
       type: object
