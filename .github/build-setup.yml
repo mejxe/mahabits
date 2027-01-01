@@ -1,0 +1,8 @@
+- name: Install Node
+  uses: actions/setup-node@v6
+  with:
+    node-version: "26"
+- name: Install frontend dependencies
+  run: npm --prefix frontend ci
+- name: Build frontend
+  run: npm --prefix frontend run build
