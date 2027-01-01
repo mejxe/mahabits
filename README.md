@@ -4,7 +4,7 @@ A self-hosted habit tracker with a REST API and a small web interface.
 
 You create a goal, pick what you want to count (pages, kilometers, commits) and post a number for each day. mahabits stores the history, calculates the total and the current streak, and draws it all on a page you can share.
 
-I wrote it mainly to learn Rust and backend development, so I tried to keep the code simple and the number of dependencies low.
+I wrote it mainly to learn Rust and backend development, so I tried to keep the code simple and the number of dependencies low. The frontend was built with the help of LLMs.
 
 ![Goal page with the current streak and a chart of the last 6 months](docs/goal-page.png)
 
