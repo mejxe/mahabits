@@ -32,7 +32,12 @@ export interface paths {
         get: operations["getUser"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the user's account.
+         * @description Permanently deletes the account together with all of its goals,
+         *     contributions and goal actions. The API key stops working immediately.
+         */
+        delete: operations["deleteUser"];
         options?: never;
         head?: never;
         patch?: never;
@@ -198,9 +203,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description ASCII letters, digits, '-' and '_'. */
+        /**
+         * @description ASCII letters, digits, '-' and '_'.
+         * @example alice
+         */
         Username: string;
-        /** @description Id of the goal's endpoint. */
+        /**
+         * @description Id of the goal's endpoint.
+         * @example reading
+         */
         GoalId: string;
         /**
          * @description Date in the `YYYYMMDD` format.
@@ -248,8 +259,7 @@ export interface components {
         UserCreateResponse: {
             /** @description API Key, save it. */
             apiKey: components["schemas"]["ApiKey"];
-            /** Format: date-time */
-            createdAt: string;
+            createdAt: components["schemas"]["Date"];
         };
         UserDataResponse: {
             username: components["schemas"]["Username"];
@@ -385,6 +395,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                /** @example Invalid URL: Username not in the correct range. */
                 "text/plain": string;
             };
         };
@@ -398,6 +409,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                /** @example Failed to deserialize the JSON body into the target type: username: Username not in the correct range. at line 1 column 16 */
                 "text/plain": string;
             };
         };
@@ -407,10 +419,16 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                /**
+                 * @example {
+                 *       "error": "Authentication failed, please check your api key.",
+                 *       "retryable": false
+                 *     }
+                 */
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description User, goal or contribution not found. */
+        /** @description User, goal, contribution or goal action not found. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -428,12 +446,34 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /**
+         * @description Rate limit exceeded for this IP address (plain text). Wait the number
+         *     of seconds given in `retry-after`. Creating users has an additional,
+         *     stricter limit.
+         */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconds to wait before the next request. */
+                "retry-after"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                /** @example Too Many Requests! Wait for 299s */
+                "text/plain": string;
+            };
+        };
         /** @description Internal server error. */
         InternalError: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
+                /**
+                 * @example {
+                 *       "error": "Internal error",
+                 *       "retryable": false
+                 *     }
+                 */
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
@@ -458,6 +498,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "username": "alice",
+                 *       "displayName": "Alice"
+                 *     }
+                 */
                 "application/json": components["schemas"]["UserCreateDetails"];
             };
         };
@@ -468,6 +514,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "apiKey": "UmtIuhgd1pwJTBEtWt6H3A",
+                     *         "createdAt": "20261220"
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["UserCreateResponse"];
                     };
@@ -475,6 +529,7 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -495,6 +550,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "username": "alice",
+                     *         "displayName": "Alice",
+                     *         "createdAt": "20261220",
+                     *         "goals": [
+                     *           {
+                     *             "idName": "reading",
+                     *             "displayName": "Reading",
+                     *             "unit": "pages",
+                     *             "createdAt": "20261220",
+                     *             "frequency": {
+                     *               "period": "days",
+                     *               "hardcore": false
+                     *             },
+                     *             "readOnly": false
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["UserDataResponse"];
                     };
@@ -502,6 +579,50 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: components["parameters"]["Username"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account was deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Confirmation message. */
+                        response: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The username is not valid, so no such user can exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not found",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -516,6 +637,14 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "idName": "reading",
+                 *       "displayName": "Reading",
+                 *       "unit": "pages",
+                 *       "frequency": "Daily"
+                 *     }
+                 */
                 "application/json": components["schemas"]["GoalCreateDetails"];
             };
         };
@@ -526,14 +655,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "createdAt": "20261220"
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["GoalCreateResponse"];
                     };
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description The username is not valid, so no such user can exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not found",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -555,6 +707,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "idName": "reading",
+                     *         "displayName": "Reading",
+                     *         "unit": "pages",
+                     *         "createdAt": "20261220",
+                     *         "frequency": {
+                     *           "period": "days",
+                     *           "hardcore": false
+                     *         },
+                     *         "readOnly": false
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["Goal"];
                     };
@@ -562,6 +729,7 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -577,6 +745,13 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "contribution": 5,
+                 *       "date": "20261222",
+                 *       "special": true
+                 *     }
+                 */
                 "application/json": components["schemas"]["GoalContributionPost"];
             };
         };
@@ -598,7 +773,7 @@ export interface operations {
                      *         "warnings": [
                      *           {
                      *             "code": "ACTION_ERROR",
-                     *             "goal": "reading",
+                     *             "goal": "learning",
                      *             "message": "Contribution already exists"
                      *           }
                      *         ]
@@ -611,6 +786,21 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description The goal is read only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Goal is read only.",
+                     *       "retryable": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             404: components["responses"]["NotFound"];
             /**
              * @description A contribution for that date already exists and `overwrite` was not set.
@@ -647,9 +837,11 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ErrorResponse"];
+                    /** @example Failed to deserialize the JSON body into the target type: contribution: invalid value: integer `-5`, expected u32 at line 1 column 18 */
                     "text/plain": string;
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -704,6 +896,7 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -725,6 +918,23 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "idName": "reading",
+                     *         "contributions": {
+                     *           "20261221": {
+                     *             "date": "20261221",
+                     *             "value": 20
+                     *           },
+                     *           "20261222": {
+                     *             "date": "20261222",
+                     *             "value": 5
+                     *           }
+                     *         }
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["GoalContributionsResponse"];
                     };
@@ -732,6 +942,7 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -754,6 +965,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "response": {
+                     *         "value": 5,
+                     *         "date": "20261222",
+                     *         "streak": {
+                     *           "length": 3,
+                     *           "periods": "days"
+                     *         }
+                     *       }
+                     *     }
+                     */
                     "application/json": {
                         response: components["schemas"]["GoalContributionDetails"];
                     };
@@ -761,6 +984,7 @@ export interface operations {
             };
             400: components["responses"]["BadPath"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -776,6 +1000,14 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "action": "increment",
+                 *       "goals": [
+                 *         "learning"
+                 *       ]
+                 *     }
+                 */
                 "application/json": components["schemas"]["GoalActionAdd"];
             };
         };
@@ -806,7 +1038,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Action with that name already exists",
+                     *       "error": "Action already exists",
                      *       "retryable": false
                      *     }
                      */
@@ -829,9 +1061,11 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ErrorResponse"];
+                    /** @example Failed to deserialize the JSON body into the target type: action: unknown variant `append`, expected `set` or `increment` at line 1 column 18 */
                     "text/plain": string;
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -847,6 +1081,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "goal": "learning"
+                 *     }
+                 */
                 "application/json": components["schemas"]["GoalActionRemove"];
             };
         };
@@ -875,9 +1114,11 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /** @example Failed to deserialize the JSON body into the target type: missing field `goal` at line 1 column 2 */
                     "text/plain": string;
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };

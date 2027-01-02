@@ -12,6 +12,7 @@ axum = { version = "0.8.9", features = ["macros", "tracing"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 derive_more = { version = "2.1.1", features = ["display"] }
+governor = "0.10.4"
 hex = "0.4.3"
 rand = "0.10.5"
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
@@ -21,6 +22,8 @@ sha2 = "0.11.3"
 sqlx = { version = "0.9.1", features = ["chrono", "runtime-tokio", "sqlite"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
+tower = "0.5.3"
+tower_governor = "0.8.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 

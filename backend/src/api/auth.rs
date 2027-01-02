@@ -25,7 +25,7 @@ impl FromRequestParts<AppState> for AuthUser {
     ) -> Result<Self, Self::Rejection> {
         let Path(p) = Path::<UsernamePath>::from_request_parts(parts, state)
             .await
-            .map_err(anyhow::Error::from)?;
+            .map_err(|_| AppError::NotFound)?;
 
         let api_key = parts
             .headers

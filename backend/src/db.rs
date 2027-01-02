@@ -23,8 +23,10 @@ pub enum DbError {
     GoalUniqueConstraintViolated,
     #[error("Action's unique constrain was violated")]
     GoalActionUniqueConstraintViolated,
-    #[error("Goal action was not found")]
+    #[error("Goal action not found")]
     GoalActionNotFound,
+    #[error("User not found")]
+    UserNotFound,
     #[error("Contribution already exists")]
     ContributionAlreadyExists(Contribution),
     #[error("Contribution write failed")]
@@ -278,6 +280,17 @@ impl Db {
 
         if request.rows_affected() == 0 {
             return Err(DbError::GoalActionNotFound);
+        }
+        Ok(())
+    }
+    pub(crate) async fn remove_user(&self, user_id: &Id) -> Result<(), DbError> {
+        let request = sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+
+        if request.rows_affected() == 0 {
+            return Err(DbError::UserNotFound);
         }
         Ok(())
     }

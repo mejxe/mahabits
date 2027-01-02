@@ -79,6 +79,7 @@ impl From<DbError> for AppError {
             DbError::GoalUniqueConstraintViolated => AppError::GoalAlreadyExists,
             DbError::GoalActionUniqueConstraintViolated => AppError::GoalActionAlreadyExists,
             DbError::GoalActionNotFound => AppError::GoalActionNotFound,
+            DbError::UserNotFound => AppError::UserNotFound,
             DbError::ContributionAlreadyExists(contr) => AppError::ContributionAlreadyExists(contr),
             DbError::ContributionWriteFailed(contr) => AppError::ContributionWriteFailed(contr),
             DbError::DataNotFound => AppError::NotFound,
@@ -315,6 +316,22 @@ pub async fn req_user_create_handler(
         },
     ))
 }
+
+pub async fn req_user_delete_handler(
+    s: State<AppState>,
+    a: AuthUser,
+) -> Result<ApiResponse<String>, AppError> {
+    let State(state) = s;
+    let user = a.user;
+
+    state.db.remove_user(&user.id).await?;
+
+    Ok(ApiResponse(
+        StatusCode::OK,
+        "Your account was successfully deleted.".to_string(),
+    ))
+}
+
 pub async fn req_goal_create_handler(
     s: State<AppState>,
     auth_user: AuthUser,

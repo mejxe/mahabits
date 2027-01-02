@@ -7,6 +7,7 @@ info:
     Every successful response is wrapped in an envelope: `{"response": <payload>}`.
 
     Every application error is returned as `ErrorResponse`.
+    Exceeding the rate limit returns `429` as plain text.
     Request validation errors (bad JSON, wrong field values, missing
     `Content-Type: application/json`) are returned by the framework as plain text.
   version: 1.0.0
@@ -52,6 +53,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -91,6 +94,43 @@ paths:
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteUser
+      summary: Delete the user's account.
+      description: |
+        Permanently deletes the account together with all of its goals,
+        contributions and goal actions. The API key stops working immediately.
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: The account was deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [response]
+                properties:
+                  response:
+                    type: string
+                    description: Confirmation message.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The username is not valid, so no such user can exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Not found
+                retryable: false
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -127,10 +167,21 @@ paths:
                   createdAt: '20261220'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The username is not valid, so no such user can exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Not found
+                retryable: false
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -167,6 +218,8 @@ paths:
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -246,6 +299,8 @@ paths:
               schema:
                 type: string
               example: 'Failed to deserialize the JSON body into the target type: contribution: invalid value: integer `-5`, expected u32 at line 1 column 18'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -292,6 +347,8 @@ paths:
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -328,6 +385,8 @@ paths:
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -362,6 +421,8 @@ paths:
           $ref: '#/components/responses/BadPath'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -425,6 +486,8 @@ paths:
               schema:
                 type: string
               example: 'Failed to deserialize the JSON body into the target type: action: unknown variant `append`, expected `set` or `increment` at line 1 column 18'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -470,6 +533,8 @@ paths:
               schema:
                 type: string
               example: 'Failed to deserialize the JSON body into the target type: missing field `goal` at line 1 column 2'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -560,6 +625,21 @@ components:
               value:
                 error: Goal with that name already exists
                 retryable: false
+    TooManyRequests:
+      description: |
+        Rate limit exceeded for this IP address (plain text). Wait the number
+        of seconds given in `retry-after`. Creating users has an additional,
+        stricter limit.
+      headers:
+        retry-after:
+          description: Seconds to wait before the next request.
+          schema:
+            type: integer
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Too Many Requests! Wait for 299s
     InternalError:
       description: Internal server error.
       content:

@@ -1,10 +1,13 @@
+use std::net::SocketAddr;
+
 use axum::{Router, http::StatusCode};
 use mahabits::{
     AppState,
-    api::routes::{goal_create_router, user_router},
+    api::routes::{api_rate_limit, goal_create_router, user_router},
     docs_rotuer,
     frontend::frontend_handler,
 };
+use tower_governor::GovernorLayer;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -26,12 +29,19 @@ async fn main() {
         .nest("/goals", goal_create_router())
         .fallback(|| async { StatusCode::NOT_FOUND });
 
+    let api_limit = api_rate_limit();
     let app = Router::new()
         .nest("/api", api)
         .nest("/docs", docs_rotuer())
+        .layer(GovernorLayer::new(api_limit))
         .with_state(state)
         .fallback(frontend_handler);
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
 }
